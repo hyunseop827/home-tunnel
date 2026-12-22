@@ -1,0 +1,23 @@
+# Starts tunnel-server at boot and starts it again if it stops.
+#
+# Register it once on the home server:
+#
+#   sudo cp systemd/tunnel-server.service /etc/systemd/system/
+#   sudo systemctl enable --now tunnel-server
+
+[Unit]
+Description=SSH tunnel, home server side
+After=network.target
+
+[Service]
+# It only passes data to sshd, so it does not need root.
+User=hyunseop
+NoNewPrivileges=yes
+# 0.0.0.0 means every network of this laptop, so it still works when the IP changes. Until there is
+# encryption (step 5 in docs/03-plan.md), do not forward port 9000 in the router.
+ExecStart=/home/hyunseop/developer/home-tunnel/bin/tunnel-server -listen 0.0.0.0:9000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
