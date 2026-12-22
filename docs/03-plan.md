@@ -83,24 +83,31 @@ How to start both programs is in the [README](../README.md).
 - [x] PING and PONG, end sessions that were quiet for a long time
 - [x] `tunnel-server` ends the connections when `tunnel-mac` stops
 - [x] A systemd service that starts `tunnel-server` as a normal account, not as root
-- [ ] Start the service on the home server
-- [ ] Check `ssh` and `scp`
+- [x] Start the service on the home server
+- [x] Check `ssh` and `scp`
 - [ ] Close the lid of the Mac for a few minutes and check that `ssh` goes on
 
-Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer.
+Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer. On the home Wi-Fi this was 0.2 MB/s.
 
 To learn: running and managing programs on Linux
 
 ## Step 4: Speed
 
-- [ ] Send 1GB with plain `scp` to have a speed to compare with
-- [ ] Send many pieces at a time
-- [ ] Slow down when pieces get lost
-- [ ] Check that typing in `ssh` stays quick while a file is being sent
+- [x] Send many pieces at a time
+- [x] Send less when a queue gets long or pieces get lost
+- [x] Measure with a simulated network (see below)
+- [ ] Send the same large file with plain `scp` and through the tunnel, and compare
+- [ ] Check that typing in `ssh` stays quick while the file is being sent
 - [ ] Check VS Code Remote-SSH
-- [ ] Measure again with a simulated delay of 30ms and a loss of 1%
 
-If this is too hard to build, replace only this layer with a KCP or QUIC library.
+Both programs with a real `ssh` and `scp` over a simulated network (2026-12-22):
+
+| Network | Measured | Plain | Tunnel |
+|---|---|---|---|
+| 100 Mbit/s, 30 ms | file | 10.2 MB/s | 10.1 MB/s |
+| The same, but 1% gets lost | file | 0.5 MB/s | 8 MB/s |
+| The same, nothing gets lost | a typed letter during `scp` | 111 ms | 51 ms |
+| 20 Mbit/s, 30 ms, a router with a long queue | a typed letter during `scp` | 749 ms | 52 ms |
 
 To learn: sliding window, congestion control
 

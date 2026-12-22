@@ -168,7 +168,7 @@ func (c *Client) Serve(ln *net.TCPListener) error {
 func (c *Client) open(tcp *net.TCPConn) {
 	session := c.reach()
 	if session == nil {
-		log.Print("no answer from the home server, closing the connection. Is tunnel-server running?")
+		log.Print("no answer from the home server, closing the connection. Is tunnel-server running, and is it as new as tunnel-mac?")
 		tcp.Close()
 		return
 	}

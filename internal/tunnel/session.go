@@ -2,6 +2,7 @@
 //
 //	sender.go    rules of the sending side: number, keep, send again
 //	receiver.go  rules of the receiving side: put in order, make ACKs
+//	window.go    how much may be on its way at the same time
 //	stream.go    one stream: connects TCP, sender and receiver
 //	session.go   one session and the streams in it
 //	client.go    the part that tunnel-mac uses
@@ -9,12 +10,14 @@
 package tunnel
 
 import (
+	"errors"
 	"log"
 	"math/rand/v2"
 	"net"
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"tunnel/internal/packet"
@@ -30,6 +33,7 @@ type Session struct {
 	conn    *net.UDPConn
 	failing atomic.Bool // the last packet could not be sent
 	forget  *time.Timer // ends the session when the Mac was quiet for too long (only in tunnel-server)
+	window  *window     // how much may be on its way at the same time
 
 	mu         sync.Mutex         // stops several goroutines from changing the values below at the same time
 	peer       netip.AddrPort     // where to send packets
@@ -41,11 +45,12 @@ type Session struct {
 }
 
 func newSession(conn *net.UDPConn, id uint64, peer netip.AddrPort) *Session {
-	return &Session{id: id, conn: conn, peer: peer, streams: make(map[uint32]*stream)}
+	return &Session{id: id, conn: conn, peer: peer, window: newWindow(time.Now()), streams: make(map[uint32]*stream)}
 }
 
 // send fills in the session number and the packet number and sends the packet over UDP.
-func (s *Session) send(p packet.Packet) {
+// It returns the packet number.
+func (s *Session) send(p packet.Packet) uint64 {
 	s.mu.Lock()
 	s.number++
 	p.Session, p.Number = s.id, s.number
@@ -53,14 +58,18 @@ func (s *Session) send(p packet.Packet) {
 	s.mu.Unlock()
 
 	if rand.IntN(100) < DropPercent {
-		return // test: act as if it was sent. The same as getting lost on the internet
+		return p.Number // test: act as if it was sent. The same as getting lost on the internet
 	}
 	_, err := s.conn.WriteToUDPAddrPort(p.Encode(), peer)
-	if err == nil {
+	switch {
+	case err == nil:
 		s.failing.Store(false)
-	} else if !s.failing.Swap(true) { // without Wi-Fi every packet fails, so only log the first one
+	case errors.Is(err, syscall.ENOBUFS):
+		// The queue of the Mac itself is full. This is the same as getting lost on the way.
+	case !s.failing.Swap(true): // without Wi-Fi every packet fails, so only log the first one
 		log.Printf("cannot send UDP: %v", err)
 	}
+	return p.Number
 }
 
 // heard notes where a packet came from. The Mac can move to another Wi-Fi in the middle of a session,
@@ -145,15 +154,20 @@ func (s *Session) handle(p *packet.Packet) {
 
 // receive keeps reading UDP packets and passes the ones that follow the rules to handler.
 func receive(conn *net.UDPConn, handler func(*packet.Packet, netip.AddrPort)) error {
-	conn.SetReadBuffer(4 << 20)
+	conn.SetReadBuffer(4 << 20) // many packets can arrive at once
+	otherVersion := false
 	buf := make([]byte, packet.MaxSize+1)
 	for {
 		n, from, err := conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			return err
 		}
-		if p, err := packet.Decode(buf[:n]); err == nil {
+		p, err := packet.Decode(buf[:n])
+		if err == nil {
 			handler(p, from)
+		} else if err == packet.ErrVersion && !otherVersion {
+			otherVersion = true // only log it once
+			log.Printf("%s uses packet version %d, but this is version %d. Update both programs", from, buf[0], packet.Version)
 		}
 	}
 }

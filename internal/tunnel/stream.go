@@ -40,26 +40,30 @@ func (st *stream) stopped() bool {
 // Only this function changes sender and receiver, so several goroutines cannot touch them at once.
 func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	defer s.removeStream(st)
-	out, in := newSender(window, slots, time.Now()), newReceiver(slots)
+	out, in := newSender(s.window.newShare(), slots, time.Now()), newReceiver(slots)
 
 	fromTCP := make(chan []byte)
 	toTCP := make(chan *packet.Packet)
 	go s.readTCP(st, tcp, fromTCP)
 	go s.writeTCP(st, tcp, toTCP)
 
-	send := func(p packet.Packet) {
+	send := func(p packet.Packet) uint64 {
 		p.Stream = st.id
-		s.send(p)
+		return s.send(p)
 	}
 	if opener {
-		send(out.add(packet.Packet{Type: packet.Open}, time.Now()))
+		out.add(packet.Packet{Type: packet.Open})
 	}
 
 	timer := time.NewTimer(0)
 	for !st.stopped() && !(out.finished() && in.ended) {
+		for w := out.take(); w != nil; w = out.take() {
+			out.sent(w, send(w.packet), time.Now())
+		}
+
 		// select does one thing that is ready. If a channel is nil, it is never chosen.
 		var read chan []byte
-		if out.ready() { // the next piece is only read after the ACK for the one before
+		if len(out.line) == 0 && !out.ended { // the next piece is only read after the one before was sent
 			read = fromTCP
 		}
 		var write chan *packet.Packet
@@ -71,11 +75,11 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 
 		select {
 		case data, ok := <-read:
-			p := packet.Packet{Type: packet.Data, Data: data}
-			if !ok { // TCP has nothing more to send
-				p.Type = packet.Fin
+			if ok {
+				out.add(packet.Packet{Type: packet.Data, Data: data})
+			} else { // TCP has nothing more to send
+				out.add(packet.Packet{Type: packet.Fin})
 			}
-			send(out.add(p, time.Now()))
 
 		case write <- first:
 			if in.pop() {
@@ -83,30 +87,48 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 			}
 
 		case p := <-st.in:
-			switch p.Type {
-			case packet.Ack:
-				out.ack(p, time.Now())
-			case packet.AckAsk:
-				send(in.ack())
-			default: // OPEN, DATA, FIN
-				in.add(p)
+			// Many pieces can arrive at once. One ACK is enough for all of them.
+			answer := false
+			for more := len(st.in); p != nil; more-- {
+				switch p.Type {
+				case packet.Ack:
+					out.ack(p, time.Now())
+				case packet.AckAsk:
+					answer = true
+				default: // OPEN, DATA, FIN
+					in.add(p)
+					answer = true
+				}
+				p = nil
+				if more > 0 {
+					p = <-st.in
+				}
+			}
+			if answer {
 				send(in.ack())
 			}
 
+		case <-out.share.wake: // there may be room in the window now
+
 		case <-timer.C:
-			for _, p := range out.due(time.Now()) {
-				if DropPercent > 0 && p.Type != packet.AckAsk {
-					log.Printf("stream %d: no ACK for seq %d, sending it again", st.id, p.Seq)
+			now := time.Now()
+			if w := out.late(now); w != nil {
+				if DropPercent > 0 {
+					log.Printf("stream %d: no ACK for seq %d, sending it again", st.id, w.packet.Seq)
 				}
-				send(p)
+				out.sent(w, send(w.packet), now)
+			}
+			if out.mustAsk(now) {
+				send(packet.Packet{Type: packet.AckAsk})
 			}
 
 		case <-st.done:
 		}
 	}
+	out.share.close()
 	close(toTCP)
 	tcp.Close()
-	log.Printf("stream %d: end (%d pieces sent, %d times sent again)", st.id, out.next, out.resent)
+	log.Printf("stream %d: end (%d pieces sent, %d times sent again, %v)", st.id, out.next, out.resent, s.window)
 
 	// If our last ACK got lost, the other side sends FIN again. Remember the stream for a while to answer.
 	forget := time.After(lingerTime)

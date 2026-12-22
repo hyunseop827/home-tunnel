@@ -8,6 +8,10 @@ import (
 
 // Reading a packet that was just made must give the same packet.
 func TestRoundTrip(t *testing.T) {
+	var manyRows []Row
+	for i := range uint32(MaxGot) {
+		manyRows = append(manyRows, Row{5 + 2*i, 6 + 2*i})
+	}
 	packets := []Packet{
 		{Type: Hello, Session: 7, Number: 1},
 		{Type: HelloOK, Session: 7, Number: 1},
@@ -20,14 +24,18 @@ func TestRoundTrip(t *testing.T) {
 		{Type: Data, Session: 7, Number: 4, Stream: 1, Seq: 2, Data: bytes.Repeat([]byte{9}, MaxData)},
 		{Type: Fin, Session: 7, Number: 5, Stream: 1, Seq: 3},
 		{Type: Reset, Session: 7, Number: 6, Stream: 1, Reason: ReasonDialFailed},
-		{Type: Ack, Session: 7, Number: 7, Stream: 1, Next: 4, Limit: 2052},
-		{Type: Ack, Session: 7, Number: 8, Stream: 1, Next: 4, Limit: 2052, Got: []uint32{5, 7}},
+		{Type: Ack, Session: 7, Number: 7, Stream: 1, Next: 4, Limit: 2052, Newest: 6},
+		{Type: Ack, Session: 7, Number: 8, Stream: 1, Next: 4, Limit: 2052, Newest: 6, Got: []Row{{5, 6}, {7, 9}}},
+		{Type: Ack, Session: 7, Number: 9, Stream: 1, Next: 4, Limit: 2052, Newest: 6, Got: manyRows},
 		{Type: AckAsk, Session: 7, Number: 9, Stream: 1},
 	}
 	for _, want := range packets {
 		got, err := Decode(want.Encode())
 		if err != nil {
 			t.Fatalf("type %d: %v", want.Type, err)
+		}
+		if size := len(want.Encode()); size > MaxSize {
+			t.Errorf("type %d: %d bytes are too large", want.Type, size)
 		}
 		if !reflect.DeepEqual(*got, want) {
 			t.Errorf("type %d: got %+v, sent %+v", want.Type, *got, want)
@@ -39,7 +47,7 @@ func TestRoundTrip(t *testing.T) {
 func TestLayout(t *testing.T) {
 	p := Packet{Type: Data, Session: 0x0102030405060708, Number: 9, Stream: 1, Seq: 2, Data: []byte("ls")}
 	want := []byte{
-		1, 11, // version, type
+		2, 11, // version, type
 		1, 2, 3, 4, 5, 6, 7, 8, // session number
 		0, 0, 0, 0, 0, 0, 0, 9, // packet number
 		0, 0, 0, 1, // stream number
@@ -50,13 +58,15 @@ func TestLayout(t *testing.T) {
 		t.Errorf("got  %v\nwant %v", got, want)
 	}
 
-	p = Packet{Type: Ack, Stream: 1, Next: 4, Limit: 2052, Got: []uint32{5, 7}}
+	p = Packet{Type: Ack, Stream: 1, Next: 4, Limit: 2052, Newest: 9, Got: []Row{{5, 6}, {7, 9}}}
 	want = []byte{
 		0, 0, 0, 1, // stream number
 		0, 0, 0, 4, // seq needed next
 		0, 0, 8, 4, // limit (2052)
+		0, 0, 0, 0, 0, 0, 0, 9, // newest packet number
 		0, 2, // count
-		0, 0, 0, 5, 0, 0, 0, 7, // seqs that arrived early
+		0, 0, 0, 5, 0, 0, 0, 6, // 5 arrived early
+		0, 0, 0, 7, 0, 0, 0, 9, // 7 and 8 too
 	}
 	if got := p.Encode()[HeaderSize:]; !bytes.Equal(got, want) {
 		t.Errorf("got  %v\nwant %v", got, want)
@@ -68,7 +78,7 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte{})
 	f.Add((&Packet{Type: Data, Data: []byte("x")}).Encode())
 	f.Add((&Packet{Type: Reset}).Encode())
-	f.Add((&Packet{Type: Ack, Got: []uint32{5, 7}}).Encode())
+	f.Add((&Packet{Type: Ack, Got: []Row{{5, 6}, {7, 9}}}).Encode())
 	f.Add((&Packet{Type: AckAsk}).Encode())
 	f.Add((&Packet{Type: Ping, Value: 5}).Encode())
 	f.Fuzz(func(t *testing.T, b []byte) {

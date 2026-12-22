@@ -8,11 +8,11 @@ import (
 )
 
 const (
-	Version    = 1    // raise this when the rules change
+	Version    = 2    // raise this when the rules change
 	HeaderSize = 18   // version 1 + type 1 + session number 8 + packet number 8
 	MaxData    = 1150 // largest piece of data
 	MaxSize    = 1200 // largest UDP packet
-	MaxGot     = 64   // most "early seq" numbers in one ACK
+	MaxGot     = 100  // most rows of early seqs in one ACK
 )
 
 // Type is the type of a packet.
@@ -53,12 +53,19 @@ type Packet struct {
 	Reason  byte   // why the RESET was sent
 
 	// Only used in ACK.
-	Next  uint32   // the seq needed next. Everything before it has arrived
-	Limit uint32   // do not send this seq or later ones yet
-	Got   []uint32 // later seqs that arrived although Next is still missing
+	Next   uint32 // the seq needed next. Everything before it has arrived
+	Limit  uint32 // do not send this seq or later ones yet
+	Newest uint64 // the highest packet number of all pieces of this stream that arrived
+	Got    []Row  // later seqs that arrived although Next is still missing, smallest first
 }
 
-var ErrInvalid = errors.New("packet does not follow the rules")
+// Row is a row of seqs without a gap. It has First, but not End.
+type Row struct{ First, End uint32 }
+
+var (
+	ErrInvalid = errors.New("packet does not follow the rules")
+	ErrVersion = errors.New("packet has another version")
+)
 
 // Encode turns the packet into bytes to send over UDP.
 func (p *Packet) Encode() []byte {
@@ -78,9 +85,11 @@ func (p *Packet) Encode() []byte {
 		b = binary.BigEndian.AppendUint32(b, p.Stream)
 		b = binary.BigEndian.AppendUint32(b, p.Next)
 		b = binary.BigEndian.AppendUint32(b, p.Limit)
+		b = binary.BigEndian.AppendUint64(b, p.Newest)
 		b = binary.BigEndian.AppendUint16(b, uint16(len(p.Got)))
-		for _, seq := range p.Got {
-			b = binary.BigEndian.AppendUint32(b, seq)
+		for _, row := range p.Got {
+			b = binary.BigEndian.AppendUint32(b, row.First)
+			b = binary.BigEndian.AppendUint32(b, row.End)
 		}
 	case AckAsk:
 		b = binary.BigEndian.AppendUint32(b, p.Stream)
@@ -94,8 +103,11 @@ func (p *Packet) Encode() []byte {
 // Decode turns bytes received over UDP into a packet.
 // Data from outside cannot be trusted, so check every length before reading.
 func Decode(b []byte) (*Packet, error) {
-	if len(b) < HeaderSize || len(b) > MaxSize || b[0] != Version {
+	if len(b) < HeaderSize || len(b) > MaxSize {
 		return nil, ErrInvalid
+	}
+	if b[0] != Version {
+		return nil, ErrVersion
 	}
 	p := &Packet{
 		Type:    Type(b[1]),
@@ -133,19 +145,26 @@ func Decode(b []byte) (*Packet, error) {
 		// The buffer is used again for the next packet, so make a copy.
 		p.Data = append([]byte(nil), data...)
 	case Ack:
-		if len(body) < 14 {
+		if len(body) < 22 {
 			return nil, ErrInvalid
 		}
 		p.Stream = binary.BigEndian.Uint32(body[0:4])
 		p.Next = binary.BigEndian.Uint32(body[4:8])
 		p.Limit = binary.BigEndian.Uint32(body[8:12])
-		count := int(binary.BigEndian.Uint16(body[12:14]))
-		list := body[14:]
-		if count > MaxGot || len(list) != count*4 {
+		p.Newest = binary.BigEndian.Uint64(body[12:20])
+		count := int(binary.BigEndian.Uint16(body[20:22]))
+		list := body[22:]
+		if count > MaxGot || len(list) != count*8 {
 			return nil, ErrInvalid
 		}
+		last := p.Next
 		for i := range count {
-			p.Got = append(p.Got, binary.BigEndian.Uint32(list[i*4:]))
+			row := Row{binary.BigEndian.Uint32(list[i*8:]), binary.BigEndian.Uint32(list[i*8+4:])}
+			if row.First <= last || row.End <= row.First { // the rows go up and do not touch
+				return nil, ErrInvalid
+			}
+			p.Got = append(p.Got, row)
+			last = row.End
 		}
 	case AckAsk:
 		if len(body) != 4 {

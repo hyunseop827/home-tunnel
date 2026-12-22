@@ -174,13 +174,26 @@ func (s *Session) streamCount() int {
 	return count
 }
 
-// expectNoStreams checks that streams that ended are removed on both sides after a while.
+// empty tells if nothing is on its way and no stream waits for room.
+func (w *window) empty() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.flying == 0 && len(w.line) == 0
+}
+
+// expectNoStreams checks that streams that ended are removed on both sides after a while, and that they
+// have given back their room in the window.
 func expectNoStreams(t *testing.T, server *Server, client *Client) {
 	t.Helper()
 	waitFor(t, "tunnel-mac removes its streams", func() bool { return client.session.streamCount() == 0 })
 	waitFor(t, "tunnel-server removes its streams", func() bool {
 		return !slices.ContainsFunc(server.current(), func(s *Session) bool { return s.streamCount() > 0 })
 	})
+	for _, session := range append(server.current(), client.session) {
+		if !session.window.empty() {
+			t.Error("all streams have ended, but the window is not empty")
+		}
+	}
 }
 
 // Many connections at the same time must not get mixed up, and must be removed at the end.
@@ -214,6 +227,34 @@ func TestBadNetwork(t *testing.T) {
 	if dropped.Load() == 0 || doubled.Load() == 0 {
 		t.Error("the network was not bad, so this did not test anything")
 	}
+	expectNoStreams(t, server, client)
+}
+
+// If a connection is cut in the middle of a large file, the others must go on.
+func TestCutFile(t *testing.T) {
+	var count atomic.Int32
+	target := startTCP(t, func(c *net.TCPConn) {
+		if count.Add(1) == 1 {
+			io.CopyN(io.Discard, c, 3_000_000)
+			c.SetLinger(0) // end with an error, not in the normal way
+		} else {
+			io.Copy(c, c)
+		}
+		c.Close()
+	})
+	server := startServer(t, "127.0.0.1:0", target)
+	addr, client := startClient(t, server.conn.LocalAddr().String())
+
+	c, err := net.Dial("tcp4", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	if n, err := io.Copy(c, bytes.NewReader(make([]byte, 100_000_000))); err == nil || n < 1_000_000 {
+		t.Errorf("sent %d bytes until: %v", n, err)
+	}
+	echoMany(t, addr, 3, 1_000_000)
 	expectNoStreams(t, server, client)
 }
 

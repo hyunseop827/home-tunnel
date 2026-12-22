@@ -30,6 +30,8 @@ go build -o bin/tunnel-server ./cmd/tunnel-server
 sudo systemctl restart tunnel-server
 ```
 
+Then start `tunnel-mac` again too. Both programs must have the same version.
+
 ## On the Mac
 
 Keep this running in the folder of this project:

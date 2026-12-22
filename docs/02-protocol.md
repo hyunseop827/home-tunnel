@@ -2,7 +2,7 @@
 
 This is what `tunnel-mac` and `tunnel-server` agree on when they talk over UDP. Both programs must follow it exactly.
 
-Status: draft (2026-12-22), version 1
+Status: draft (2026-12-22), version 2. A program ignores packets with another version, so update both programs together.
 
 ## An example first
 
@@ -34,7 +34,7 @@ All numbers are written with the largest digits first (big-endian).
 
 | Position | Size | Content |
 |---|---|---|
-| 0 | 1 | Version (1 for now) |
+| 0 | 1 | Version (2 for now) |
 | 1 | 1 | Type |
 | 2 | 8 | Session number. `tunnel-mac` picks it at random when it starts |
 | 10 | 8 | Packet number |
@@ -55,9 +55,11 @@ A UDP packet is **never larger than 1,200 bytes**, and one piece of data has at 
 | 10 | OPEN | stream 4, seq 4 | New stream. seq is always 0 |
 | 11 | DATA | stream 4, seq 4, data | A piece of data |
 | 12 | FIN | stream 4, seq 4 | No more data in this direction |
-| 13 | ACK | stream 4, next needed 4, limit 4, count 2, list of received seqs | Received |
+| 13 | ACK | stream 4, next needed 4, limit 4, newest 8, count 2, rows | Received |
 | 14 | RESET | stream 4, reason 1 | Ends the stream right away |
 | 15 | ACK_ASK | stream 4 | Send me an ACK with the current state |
+
+In an ACK, "newest" is the highest packet number that has arrived in this stream. The rows are the seqs that arrived although an earlier one is missing. Each row has the first seq (4) and the seq after the last one (4). So 5, 6, 7 and 9 are two rows: 5–8 and 9–10.
 
 ## Sessions
 
@@ -73,22 +75,34 @@ A UDP packet is **never larger than 1,200 bytes**, and one piece of data has at 
 
 1. OPEN, DATA and FIN share one row of seqs. So all three arrive in order and are sent again if lost.
 2. Keep a piece until there is an ACK for it.
-3. If the ACK does not come in time, send the piece again. The time starts at 1 second and follows the measured round trip time. It is at least 0.2 seconds.
-4. If the same piece must be sent again, double the waiting time, up to 3 seconds.
-5. Only measure the round trip time with pieces that were sent once.
+3. A piece is lost when it has not arrived, but a packet that was sent at least 3 packets later has. Lost pieces are sent before new ones. If a lost piece arrives after all, the network only mixed up the order. Then double the 3, up to 256.
+4. If there is no ACK for too long, send the oldest piece again. "Too long" is 1 second at first and then follows the round trip time. It is at least 0.05 seconds. If there is still no ACK, double it, up to 3 seconds.
+5. The round trip time is the time between sending the packet that the ACK calls "newest" and getting the ACK.
 6. Do not send a seq at or above the limit in the ACKs of the other side. Before the first ACK the limit is 2,048.
 7. If the limit stops everything and no piece is waiting for an ACK, send ACK_ASK every 0.5 seconds.
 8. On a quiet stream, send ACK_ASK every minute. A RESET is not sent again, so it can get lost. If the other side has ended the stream, this brings another RESET.
-9. If too much is waiting to be sent, stop reading from TCP. This keeps the memory from growing.
+9. If pieces are still waiting to be sent, stop reading from TCP. This keeps the memory from growing.
 
-The number of pieces that can be on their way without an ACK depends on the step.
+## How much may be on its way
 
-| Step | How |
+The window is the number of pieces that may be on their way without an ACK. All streams of a session share it. If it is too small, the network is idle most of the time. If it is too large, the pieces wait in a queue in front of the slowest place, and a letter typed in `ssh` has to wait there too.
+
+The round trip time shows how long this queue is. The lowest time so far is the time without a queue, and everything above it is waiting. A change of the window can only be seen a round trip later. So wait for one round trip, watch the next one, and then decide:
+
+| What was seen | What to do with the window |
 |---|---|
-| 2 | One at a time |
-| 4 | Starts with 10 and grows with every ACK. Halved when a piece is lost. Shared by all streams |
+| At the start, and there is almost no queue | Double it |
+| A queue of less than 15 ms | Make it larger, by a quarter at most |
+| 15 to 22 ms | Keep it |
+| More than 22 ms | Try half of it |
+| Half did not make the queue shorter | Go back to the old size. The queue is not ours, or the way got longer. From now on this time counts as the lowest one |
+| More than 2% of the pieces got lost | The queue was full. Make the window smaller, and only allow half of that queue instead of 15 ms |
 
-From step 4, a piece is sent again early when 3 later ones have arrived before it.
+- It starts with 10 pieces, and it is always between 4 and 2,048.
+- If there was no ACK for a second, start again with 10. The Mac may be in another Wi-Fi now.
+- A stream with nothing on its way may always send one piece. So typing never waits for a file. If several streams wait, they take turns.
+
+Most TCP connections do not look at the queue. They get faster until something is lost. That is why the tunnel is much faster when a few packets get lost for other reasons, and why typing stays quick. But next to a large download by somebody else, the tunnel steps back and only gets a small part.
 
 ## Rules for receiving
 
@@ -96,7 +110,7 @@ From step 4, a piece is sent again early when 3 later ones have arrived before i
 2. If it is a later seq, only keep it.
 3. If it arrived before, drop it but send the ACK again. The last ACK may have been lost.
 4. If it is at or above the limit, drop it.
-5. Answer OPEN, DATA and FIN with an ACK. The list of received seqs only has those that arrived early, smallest first, at most 64.
+5. Answer OPEN, DATA and FIN with an ACK. If several are waiting, one ACK is enough for all of them. It has at most 100 rows, smallest seq first. If there are 100, more seqs may have arrived after the last row.
 6. The limit is the seq needed next plus the free slots. A stream has 2,048 slots. A limit that was sent is never lowered.
 7. When at least half of the slots have become free again, send an ACK with the new limit.
 
@@ -113,10 +127,11 @@ Reasons for RESET: 1 = could not connect to `sshd`, 2 = TCP error, 3 = the strea
 
 ## What is tested
 
-`go test ./...` checks the following. All of it runs on one computer, not over the real internet. Speed control comes in step 4, so it is not tested yet.
+`go test ./...` checks the following. All of it runs on one computer, not over the real internet.
 
-- `rules_test.go`: tests only the rules for resending, ACKs and limits, with a fake clock. Up to 40% of the packets are lost, the order is mixed up and some arrive twice, and still the same data must arrive.
-- `tunnel_test.go`: tests the code of both programs over real UDP. It covers a bad network, a lost RESET, an OPEN that arrives several times, a restart of `tunnel-server`, a home server that does not answer, and a Mac that sleeps, changes its address or stops.
+- `rules_test.go`: the rules for resending, ACKs and limits, with a fake clock. Up to 40% of the packets are lost, the order is mixed up and some arrive twice, and still the same data must arrive.
+- `speed_test.go`: the window, with a fake clock and six different networks. A file must use most of the network, and typing must stay quick. It also moves the Mac to another network in the middle of a file.
+- `tunnel_test.go`: the code of both programs over real UDP. It covers a bad network, a lost RESET, an OPEN that arrives several times, a restart of `tunnel-server`, a home server that does not answer, and a Mac that sleeps, changes its address or stops.
 
 ## Still open
 
