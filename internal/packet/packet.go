@@ -163,23 +163,17 @@ func Decode(b []byte) (*Packet, error) {
 		}
 		p.Value = binary.BigEndian.Uint64(body)
 	case Open, Data, Fin:
-		if len(body) < 8 {
+		if len(body) < 8 || len(body) > 8+MaxData {
 			return nil, ErrInvalid
 		}
 		p.Stream = binary.BigEndian.Uint32(body[0:4])
 		p.Seq = binary.BigEndian.Uint32(body[4:8])
-		data := body[8:]
-		if p.Type == Data && (len(data) == 0 || len(data) > MaxData) {
-			return nil, ErrInvalid
-		}
-		if p.Type != Data && len(data) != 0 {
-			return nil, ErrInvalid
-		}
-		if p.Type == Open && p.Seq != 0 { // OPEN is always the first piece
-			return nil, ErrInvalid
-		}
 		if p.Type == Data {
-			p.Data = data
+			p.Data = body[8:]
+		}
+		// DATA always has data and the others never do. OPEN is always the first piece.
+		if (p.Type == Data) != (len(body) > 8) || p.Type == Open && p.Seq != 0 {
+			return nil, ErrInvalid
 		}
 	case Ack:
 		if len(body) < 22 {

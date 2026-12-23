@@ -131,7 +131,7 @@ func (c *Client) try(lost bool) {
 	defer c.mu.Unlock()
 	var old uint64
 	if c.session != nil {
-		old = c.session.keys.Session()
+		old = c.session.keys.Session
 		c.session.send(packet.Packet{Type: packet.Ping, Value: c.ping})
 	}
 	if c.hello == nil && (c.session == nil || lost) {
@@ -150,8 +150,8 @@ func (c *Client) handle(h packet.Header, b []byte, _ netip.AddrPort) {
 	case h.Kind == packet.HelloOK && c.hello != nil && h.Session == c.hello.Session:
 		c.connect(b)
 
-	case h.Kind == packet.Encrypted && c.session != nil && h.Session == c.session.keys.Session():
-		p := c.session.open(b)
+	case h.Kind == packet.Encrypted && c.session != nil && h.Session == c.session.keys.Session:
+		p := c.session.open(h, b)
 		if p == nil {
 			return
 		}

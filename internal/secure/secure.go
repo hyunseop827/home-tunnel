@@ -8,7 +8,6 @@ package secure
 
 import (
 	"encoding/binary"
-	"errors"
 	"sync"
 	"sync/atomic"
 
@@ -16,9 +15,6 @@ import (
 
 	"tunnel/internal/packet"
 )
-
-// TagSize is the size of the check value at the end of every packet.
-const TagSize = 16
 
 var suite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashSHA256)
 
@@ -76,14 +72,10 @@ func (h *Hello) Finish(b []byte) (keys *Keys, known bool, err error) {
 	return newKeys(h.Session, toServer, toMac), content[0] == 1, nil
 }
 
-// Answer checks a HELLO and makes the HELLO_OK for it. It asks known if there still is the old session.
-// Only tunnel-server uses it. The other side may only know the public key. Only the Mac can calculate
-// the keys from the HELLO_OK, so the first packet that Open accepts proves that it is the Mac.
-func Answer(mac PublicKey, b []byte, known func(old uint64) bool) (helloOK []byte, keys *Keys, err error) {
-	header, err := packet.DecodeHeader(b)
-	if err != nil {
-		return nil, nil, err
-	}
+// Answer checks the HELLO b with the header h, and makes the HELLO_OK for it. It asks known if there still is
+// the old session. Only tunnel-server uses it. The other side may only know the public key. Only the Mac can
+// calculate the keys from the HELLO_OK, so the first packet that Open accepts proves that it is the Mac.
+func Answer(mac PublicKey, h packet.Header, b []byte, known func(old uint64) bool) (helloOK []byte, keys *Keys, err error) {
 	state := newHandshake(mac, nil, b[:packet.HeaderSize])
 	content, _, _, err := state.ReadMessage(nil, b[packet.HeaderSize:]) // this checks the check value first
 	if err != nil {
@@ -96,17 +88,17 @@ func Answer(mac PublicKey, b []byte, known func(old uint64) bool) (helloOK []byt
 	if known(binary.BigEndian.Uint64(content)) {
 		reply[0] = 1
 	}
-	header.Kind = packet.HelloOK
-	helloOK, toServer, toMac, err := state.WriteMessage(header.Encode(), reply)
+	h.Kind = packet.HelloOK
+	helloOK, toServer, toMac, err := state.WriteMessage(h.Encode(), reply)
 	if err != nil {
 		return nil, nil, err
 	}
-	return helloOK, newKeys(header.Session, toMac, toServer), nil
+	return helloOK, newKeys(h.Session, toMac, toServer), nil
 }
 
 // Keys are the secret keys of one session, one for each direction. They are only in memory.
 type Keys struct {
-	session  uint64
+	Session  uint64 // the number of the session
 	out, in  noise.Cipher
 	sent     atomic.Uint64 // the last packet number that was used
 	mu       sync.Mutex
@@ -114,37 +106,29 @@ type Keys struct {
 }
 
 func newKeys(session uint64, out, in *noise.CipherState) *Keys {
-	return &Keys{session: session, out: out.Cipher(), in: in.Cipher()}
+	return &Keys{Session: session, out: out.Cipher(), in: in.Cipher()}
 }
-
-// Session is the number of the session.
-func (k *Keys) Session() uint64 { return k.session }
 
 // Seal encrypts content and returns the whole UDP packet. It gives every packet a new number, because
 // the encryption is only safe if a number is never used twice.
 func (k *Keys) Seal(content []byte) (number uint64, b []byte) {
 	number = k.sent.Add(1)
-	header := packet.Header{Kind: packet.Encrypted, Session: k.session, Number: number}.Encode()
+	header := packet.Header{Kind: packet.Encrypted, Session: k.Session, Number: number}.Encode()
 	return number, k.out.Encrypt(header, number, header, content)
 }
 
-var errTwice = errors.New("this packet arrived before, or it is too old")
-
-// Open checks a UDP packet and returns what was encrypted. It accepts every packet number only once.
-func (k *Keys) Open(b []byte) (number uint64, content []byte, err error) {
-	header, err := packet.DecodeHeader(b)
+// Open checks the UDP packet b with the header h and returns what was encrypted. It accepts every packet
+// number only once.
+func (k *Keys) Open(h packet.Header, b []byte) (content []byte, err error) {
+	content, err = k.in.Decrypt(nil, h.Number, b[:packet.HeaderSize], b[packet.HeaderSize:])
 	if err != nil {
-		return 0, nil, err
-	}
-	content, err = k.in.Decrypt(nil, header.Number, b[:packet.HeaderSize], b[packet.HeaderSize:])
-	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	// Only look at the number now. Before this it could be from anybody.
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if !k.received.add(header.Number) {
-		return 0, nil, errTwice
+	if !k.received.add(h.Number) {
+		return nil, packet.ErrInvalid
 	}
-	return header.Number, content, nil
+	return content, nil
 }

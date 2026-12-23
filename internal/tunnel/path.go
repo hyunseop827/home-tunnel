@@ -3,7 +3,6 @@ package tunnel
 import (
 	"errors"
 	"log"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"sync/atomic"
@@ -12,10 +11,6 @@ import (
 
 	"tunnel/internal/packet"
 )
-
-// DropPercent is for tests. It is how many of 100 packets to drop on purpose.
-// It is only set once, when the program starts.
-var DropPercent = 0
 
 // path sends and receives UDP packets. It does not know what is in them, except for the header.
 type path struct {
@@ -27,9 +22,6 @@ type path struct {
 // late: the system can stop the program for a moment, and then the answer is there first.
 func (p *path) send(b []byte, to netip.AddrPort) (at time.Time) {
 	at = time.Now()
-	if rand.IntN(100) < DropPercent {
-		return at // test: act as if it was sent. The same as getting lost on the internet
-	}
 	_, err := p.conn.WriteToUDPAddrPort(b, to)
 	switch {
 	case err == nil:

@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"tunnel/internal/packet"
-	"tunnel/internal/secure"
 )
+
+// tagSize is the size of the check value at the end of every packet.
+const tagSize = 16
 
 // fakeNetwork joins two sides with a fake clock, so a test of a minute takes only a moment. It tests
 // the rules of sender, receiver and window without TCP and UDP.
@@ -130,7 +132,7 @@ func (s *side) send(p packet.Packet) uint64 {
 		return p.Number // the queue is full
 	}
 	n.longest = max(n.longest, wait)
-	size := packet.HeaderSize + len(b) + secure.TagSize + 28 // IP and UDP add 28 bytes
+	size := packet.HeaderSize + len(b) + tagSize + 28 // IP and UDP add 28 bytes
 	n.free[i] = n.free[i].Add(time.Duration(float64(size) / n.rate * 1e9))
 	times := 1
 	if n.rnd.Float64() < n.twice {

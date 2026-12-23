@@ -68,7 +68,7 @@ To learn: TCP and UDP sockets, doing several things at once in Go
 
 ## Step 2: Numbers, ACKs, sending again
 
-- [x] An option that drops packets on purpose. First see how `ssh` breaks with it
+- [x] An option that drops packets on purpose. First see how `ssh` breaks with it (removed after step 5, because the automatic tests do the same)
 - [x] Put received pieces in order
 - [x] ACKs and sending again
 - [x] Automatic tests with lost, mixed up and doubled packets

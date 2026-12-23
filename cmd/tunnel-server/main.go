@@ -18,7 +18,6 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:9000", "address to wait for UDP")
 	target := flag.String("target", "127.0.0.1:22", "address of sshd")
 	folder := flag.String("keys", secure.Folder(), "folder with the public key of the Mac")
-	flag.IntVar(&tunnel.DropPercent, "drop", 0, "for tests: how many packets to drop on purpose (%)")
 	flag.Parse()
 
 	switch flag.Arg(0) {

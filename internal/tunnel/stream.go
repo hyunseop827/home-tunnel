@@ -90,7 +90,7 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 		case p := <-st.in:
 			// Many pieces can arrive at once. One ACK is enough for all of them.
 			answer := false
-			for more := len(st.in); p != nil; more-- {
+			for more := len(st.in); ; more-- {
 				switch p.Type {
 				case packet.Ack:
 					out.ack(p, time.Now())
@@ -100,10 +100,10 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 					in.add(p)
 					answer = true
 				}
-				p = nil
-				if more > 0 {
-					p = <-st.in
+				if more == 0 {
+					break
 				}
+				p = <-st.in
 			}
 			if answer {
 				send(in.ack())
@@ -116,9 +116,6 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 			if w := out.late(now); w != nil {
 				if s.check != nil {
 					s.check() // maybe tunnel-server was restarted
-				}
-				if DropPercent > 0 {
-					log.Printf("stream %d: no ACK for seq %d, sending it again", st.id, w.packet.Seq)
 				}
 				number, at := send(w.packet)
 				out.sent(w, number, at)

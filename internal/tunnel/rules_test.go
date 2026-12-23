@@ -9,14 +9,6 @@ import (
 	"tunnel/internal/packet"
 )
 
-func random(n *fakeNetwork, size int) []byte {
-	b := make([]byte, size)
-	for i := range b {
-		b[i] = byte(n.rnd.Uint32())
-	}
-	return b
-}
-
 // Even if packets are lost, mixed up or arrive twice, the same data must arrive.
 func TestRules(t *testing.T) {
 	for _, loss := range []float64{0, 0.1, 0.4} {
@@ -40,7 +32,7 @@ func carry(seed uint64, loss float64, slots uint32, slow int) error {
 	n := &fakeNetwork{rate: 1e6, delay: 15 * time.Millisecond, queue: 50 * time.Millisecond, loss: loss, mix: 30 * time.Millisecond, twice: 0.05}
 	n.start(seed)
 	sides := n.newStream(slots)
-	sides[0].toSend, sides[1].toSend = random(n, 200_000), random(n, 100_000)
+	sides[0].toSend, sides[1].toSend = randomBytes(200_000), randomBytes(100_000)
 	want := [2][]byte{sides[1].toSend, sides[0].toSend}
 	for _, s := range sides {
 		if s.slow = slow; slow > 0 {

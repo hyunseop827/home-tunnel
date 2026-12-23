@@ -59,7 +59,7 @@ func (s *Server) handle(h packet.Header, b []byte, from netip.AddrPort) {
 	if session == nil {
 		return
 	}
-	p := session.open(b)
+	p := session.open(h, b)
 	if p == nil {
 		return
 	}
@@ -89,7 +89,7 @@ func (s *Server) hello(h packet.Header, b []byte, from netip.AddrPort) {
 	session := s.sessions[h.Session]
 	if session == nil {
 		known := func(old uint64) bool { return s.sessions[old] != nil }
-		helloOK, keys, err := secure.Answer(s.mac, b, known)
+		helloOK, keys, err := secure.Answer(s.mac, h, b, known)
 		if err != nil {
 			if time.Since(s.warnedAt) > time.Minute { // or strangers could fill the log
 				s.warnedAt = time.Now()
@@ -110,7 +110,7 @@ func (s *Server) hello(h packet.Header, b []byte, from netip.AddrPort) {
 // end forgets a session and closes its connections to sshd.
 func (s *Server) end(session *Session, why string) {
 	s.mu.Lock()
-	delete(s.sessions, session.keys.Session())
+	delete(s.sessions, session.keys.Session)
 	s.mu.Unlock()
 	session.forget.Stop()
 	session.end()

@@ -70,13 +70,15 @@ func (w *window) look(now time.Time) {
 }
 
 // heard is called for every ACK. After a silence the Mac may be in another Wi-Fi, so start again.
-func (w *window) heard(now time.Time) {
+// It returns what is needed to find lost pieces: overtaken and lowest.
+func (w *window) heard(now time.Time) (overtaken uint64, lowest time.Duration) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if now.Sub(w.heardAt) > restAfter {
 		w.restart(now)
 	}
 	w.heardAt = now
+	return w.overtaken, w.lowest
 }
 
 // measure notes the round trip time of a piece. filled tells if the window was full when it was sent.
@@ -152,13 +154,6 @@ func (w *window) timeout() time.Duration {
 		return firstTimeout
 	}
 	return min(max(w.rtt+4*w.swing, minTimeout), maxTimeout)
-}
-
-// limits returns overtaken and lowest.
-func (w *window) limits() (overtaken uint64, lowest time.Duration) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.overtaken, w.lowest
 }
 
 // String is for the log.

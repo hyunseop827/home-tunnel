@@ -96,6 +96,17 @@ func listenUDP(t *testing.T) *net.UDPConn {
 	return conn
 }
 
+// dial opens a connection and closes it at the end of the test.
+func dial(t *testing.T, network, addr string) net.Conn {
+	t.Helper()
+	c, err := net.Dial(network, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c
+}
+
 // now is a plan for startBridge that delivers every packet right away.
 var now = []time.Duration{0}
 
@@ -296,11 +307,7 @@ func TestCutFile(t *testing.T) {
 	server := startServer(t, "127.0.0.1:0", target)
 	addr, client := startClient(t, server.address())
 
-	c, err := net.Dial("tcp4", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
+	c := dial(t, "tcp4", addr)
 	c.SetDeadline(time.Now().Add(10 * time.Second))
 	if n, err := io.Copy(c, bytes.NewReader(make([]byte, 100_000_000))); err == nil || n < 1_000_000 {
 		t.Errorf("sent %d bytes until: %v", n, err)
@@ -318,7 +325,7 @@ func TestLostReset(t *testing.T) {
 	})
 	server := startServer(t, "127.0.0.1:0", target)
 	reset := packet.Packet{Type: packet.Reset}
-	size := packet.HeaderSize + len(reset.Encode()) + secure.TagSize // no other packet has this size
+	size := packet.HeaderSize + len(reset.Encode()) + tagSize // no other packet has this size
 	var lost atomic.Bool
 	bridge := startBridge(t, server.address(), func(b []byte, _ bool) []time.Duration {
 		if len(b) == size && lost.CompareAndSwap(false, true) {
@@ -328,22 +335,18 @@ func TestLostReset(t *testing.T) {
 	})
 	addr, _ := startClient(t, bridge)
 
-	expectClosed(t, addr, "x")
+	expectClosed(t, dial(t, "tcp4", addr), "x")
 	if !lost.Load() {
 		t.Error("no RESET was lost, so this did not test anything")
 	}
 }
 
-// expectClosed connects to addr, sends msg and checks that the connection ends within 3 seconds.
-func expectClosed(t *testing.T, addr, msg string) {
-	c, err := net.Dial("tcp4", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
+// expectClosed sends msg and checks that the connection ends within 3 seconds, without an answer.
+func expectClosed(t *testing.T, c net.Conn, msg string) {
+	t.Helper()
 	c.SetDeadline(time.Now().Add(3 * time.Second))
 	io.WriteString(c, msg)
-	_, err = c.Read(make([]byte, 1))
+	_, err := c.Read(make([]byte, 1))
 	if ne, ok := err.(net.Error); err == nil || (ok && ne.Timeout()) {
 		t.Errorf("the connection did not end: %v", err)
 	}
@@ -357,36 +360,29 @@ func TestTargetDown(t *testing.T) {
 
 	server := startServer(t, "127.0.0.1:0", closed)
 	addr, _ := startClient(t, server.address())
-	expectClosed(t, addr, "")
+	expectClosed(t, dial(t, "tcp4", addr), "")
 }
 
 // fakeMac sends packets that are made by hand, also ones that tunnel-mac would never send.
 type fakeMac struct {
-	conn  net.Conn
-	hello []byte
-	keys  *secure.Keys
+	conn net.Conn
+	keys *secure.Keys
 }
 
 func startFakeMac(t *testing.T, server *Server) *fakeMac {
-	conn, err := net.Dial("udp4", server.address())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
+	m := &fakeMac{conn: dial(t, "udp4", server.address())}
 	hello := secure.NewHello(testKey, randomNumber(), 0)
-	m := &fakeMac{conn: conn, hello: hello.Packet}
-	conn.Write(hello.Packet)
+	m.conn.Write(hello.Packet)
+	var err error
 	if m.keys, _, err = hello.Finish(m.read(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	return m
 }
 
-// send returns the packet that it has sent, so that it can be sent again.
-func (m *fakeMac) send(p packet.Packet) []byte {
+func (m *fakeMac) send(p packet.Packet) {
 	_, b := m.keys.Seal(p.Encode())
 	m.conn.Write(b)
-	return b
 }
 
 // read returns the next packet from tunnel-server. If nothing arrives in time, it is only an empty header.
@@ -407,7 +403,9 @@ func TestOpenOnce(t *testing.T) {
 	ask := func(p packet.Packet, want packet.Type) {
 		t.Helper()
 		mac.send(p)
-		_, content, err := mac.keys.Open(mac.read(2 * time.Second))
+		b := mac.read(2 * time.Second)
+		h, _ := packet.DecodeHeader(b)
+		content, err := mac.keys.Open(h, b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,21 +450,22 @@ func TestServerOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	server.path.conn.Close()
-	expectClosed(t, addr, "x")
+	expectClosed(t, dial(t, "tcp4", addr), "x")
 }
 
 // startOpen connects through the tunnel and returns the connection, after it has worked once.
-// ended is closed when the connection to "sshd" on the other side has ended.
-func startOpen(t *testing.T, connect func(server string) (string, *Client)) (c net.Conn, s *Server, m *Client, ended chan struct{}) {
+// ended is closed when the connection to "sshd" on the other side has ended. If way is not nil, tunnel-mac
+// does not send to the server itself, but to the address that way returns.
+func startOpen(t *testing.T, way func(server string) string) (c net.Conn, s *Server, m *Client, ended chan struct{}) {
 	ended = make(chan struct{})
 	target := startTCP(t, func(c *net.TCPConn) { io.Copy(c, c); c.Close(); close(ended) })
 	s = startServer(t, "127.0.0.1:0", target)
-	addr, m := connect(s.address())
-	c, err := net.Dial("tcp4", addr)
-	if err != nil {
-		t.Fatal(err)
+	to := s.address()
+	if way != nil {
+		to = way(to)
 	}
-	t.Cleanup(func() { c.Close() })
+	addr, m := startClient(t, to)
+	c = dial(t, "tcp4", addr)
 	expectEcho(t, c, "first")
 	return c, s, m, ended
 }
@@ -493,7 +492,7 @@ func expectEnded(t *testing.T, ended chan struct{}, within time.Duration) {
 
 // When tunnel-mac is stopped, tunnel-server must end its connections to sshd right away.
 func TestStopMac(t *testing.T) {
-	_, server, client, ended := startOpen(t, func(server string) (string, *Client) { return startClient(t, server) })
+	_, server, client, ended := startOpen(t, nil)
 	client.Close()
 	expectEnded(t, ended, time.Second)
 	waitFor(t, "tunnel-server forgets the session", func() bool { return len(server.current()) == 0 })
@@ -503,13 +502,13 @@ func TestStopMac(t *testing.T) {
 // quiet for a shorter time, like with the lid closed, the same connection must go on.
 func TestSleep(t *testing.T) {
 	var asleep atomic.Bool
-	c, server, _, ended := startOpen(t, func(server string) (string, *Client) {
-		return startClient(t, startBridge(t, server, func([]byte, bool) []time.Duration {
+	c, server, _, ended := startOpen(t, func(server string) string {
+		return startBridge(t, server, func([]byte, bool) []time.Duration {
 			if asleep.Load() {
 				return nil
 			}
 			return now
-		}))
+		})
 	})
 
 	asleep.Store(true)
@@ -531,7 +530,7 @@ func TestNewAddress(t *testing.T) {
 	var moved atomic.Bool
 	var mac atomic.Pointer[netip.AddrPort]
 
-	connect := func(server string) (string, *Client) {
+	c, _, _, _ := startOpen(t, func(server string) string {
 		home := netip.MustParseAddrPort(server)
 		go (&path{conn: front}).receive(func(_ packet.Header, b []byte, from netip.AddrPort) {
 			mac.Store(&from)
@@ -549,10 +548,8 @@ func TestNewAddress(t *testing.T) {
 		go (&path{conn: after}).receive(func(_ packet.Header, b []byte, _ netip.AddrPort) {
 			front.WriteToUDPAddrPort(b, *mac.Load())
 		})
-		return startClient(t, front.LocalAddr().String())
-	}
-
-	c, _, _, _ := startOpen(t, connect)
+		return front.LocalAddr().String()
+	})
 	moved.Store(true)
 	expectEcho(t, c, "moved")
 }

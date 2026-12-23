@@ -51,39 +51,30 @@ func (p PublicKey) filter() []byte {
 	return sum[:]
 }
 
+var (
+	errNoKey         = errors.New("this Mac has no key yet. Run this first: tunnel-mac keygen")
+	errNotRegistered = errors.New("the Mac is not registered yet. Run this first: tunnel-server register PUBLIC_KEY")
+)
+
 // MakeKeys makes the keys of the Mac and saves them in folder. If there already is a secret key, it keeps
 // that one, and made is false.
 func MakeKeys(folder string) (public PublicKey, made bool, err error) {
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return public, false, err
-	}
-	f, err := os.OpenFile(filepath.Join(folder, secretFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err == nil {
-		made = true
-		var secret SecretKey
-		rand.Read(secret[:])
-		_, err = fmt.Fprintln(f, base64.StdEncoding.EncodeToString(secret[:]))
-		err = errors.Join(err, f.Close())
-	}
-	if err != nil && !errors.Is(err, fs.ErrExist) {
-		return public, false, err
-	}
 	secret, err := LoadSecretKey(folder)
+	if errors.Is(err, errNoKey) {
+		made = true
+		rand.Read(secret[:])
+		err = save(folder, secretFile, secret, 0o600)
+	}
 	if err != nil {
 		return public, false, err
 	}
 	public = secret.Public()
-	return public, made, os.WriteFile(filepath.Join(folder, publicFile), []byte(public.String()+"\n"), 0o644)
+	return public, made, save(folder, publicFile, public, 0o644)
 }
 
 // LoadSecretKey reads the secret key of the Mac.
 func LoadSecretKey(folder string) (SecretKey, error) {
-	path := filepath.Join(folder, secretFile)
-	key, err := load(path, 0o600)
-	if errors.Is(err, fs.ErrNotExist) {
-		err = fmt.Errorf("this Mac has no key yet (%s). Run this first: tunnel-mac keygen", path)
-	}
-	return key, err
+	return load(folder, secretFile, 0o600, errNoKey)
 }
 
 // Register saves the public key of the Mac on the home server. There is only one, so it replaces the last one.
@@ -92,25 +83,30 @@ func Register(folder, public string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(folder, registeredFile), []byte(PublicKey(key).String()+"\n"), 0o644)
+	return save(folder, registeredFile, key, 0o644)
 }
 
 // LoadPublicKey reads the public key of the Mac on the home server.
 func LoadPublicKey(folder string) (PublicKey, error) {
-	path := filepath.Join(folder, registeredFile)
-	key, err := load(path, 0o644)
-	if errors.Is(err, fs.ErrNotExist) {
-		err = fmt.Errorf("the Mac is not registered yet (%s). Run this first: tunnel-server register PUBLIC_KEY", path)
-	}
-	return key, err
+	return load(folder, registeredFile, 0o644, errNotRegistered)
 }
 
-// load reads a key from a file. Like ssh, it refuses a file if other accounts have more rights than in mode.
-func load(path string, mode fs.FileMode) (key [32]byte, err error) {
+// save writes a key to a file. It makes the folder if there is none yet.
+func save(folder, name string, key [32]byte, mode fs.FileMode) error {
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(folder, name), []byte(base64.StdEncoding.EncodeToString(key[:])+"\n"), mode)
+}
+
+// load reads a key from a file. If there is no file yet, it returns the error notYet. Like ssh, it refuses a
+// file if other accounts have more rights than in mode.
+func load(folder, name string, mode fs.FileMode, notYet error) (key [32]byte, err error) {
+	path := filepath.Join(folder, name)
 	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return key, fmt.Errorf("%s: %w", path, notYet)
+	}
 	if err != nil {
 		return key, err
 	}

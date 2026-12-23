@@ -54,8 +54,8 @@ func (s *Session) send(p packet.Packet) (number uint64, at time.Time) {
 
 // open decrypts a packet. It returns nil if the packet is not from the other side, arrived before or does
 // not follow the rules.
-func (s *Session) open(b []byte) *packet.Packet {
-	number, content, err := s.keys.Open(b)
+func (s *Session) open(h packet.Header, b []byte) *packet.Packet {
+	content, err := s.keys.Open(h, b)
 	if err != nil {
 		return nil
 	}
@@ -63,7 +63,7 @@ func (s *Session) open(b []byte) *packet.Packet {
 	if err != nil {
 		return nil
 	}
-	p.Number = number
+	p.Number = h.Number
 	return p
 }
 

@@ -21,7 +21,6 @@ func main() {
 	port := flag.Int("port", 2222, "port on the Mac that ssh connects to")
 	server := flag.String("server", "127.0.0.1:9000", "UDP address of tunnel-server")
 	folder := flag.String("keys", secure.Folder(), "folder with the keys of this Mac")
-	flag.IntVar(&tunnel.DropPercent, "drop", 0, "for tests: how many packets to drop on purpose (%)")
 	flag.Parse()
 
 	switch flag.Arg(0) {

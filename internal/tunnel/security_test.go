@@ -15,6 +15,16 @@ import (
 	"tunnel/internal/secure"
 )
 
+// startedCount returns how many sessions tunnel-server has. It does not count a HELLO without a packet after it.
+func (s *Server) startedCount() (count int) {
+	for _, session := range s.current() {
+		if session.started() {
+			count++
+		}
+	}
+	return count
+}
+
 // expectNoAnswer checks that nothing arrives at conn for a while.
 func expectNoAnswer(t *testing.T, conn net.Conn) {
 	t.Helper()
@@ -44,7 +54,7 @@ func TestOtherKey(t *testing.T) {
 		return now
 	})
 	addr, _ := startClientWith(t, bridge, secure.SecretKey{1, 2, 4})
-	expectClosed(t, addr, "x")
+	expectClosed(t, dial(t, "tcp4", addr), "x")
 	if opened.Load() != 0 || answers.Load() != 0 || len(server.current()) != 0 {
 		t.Errorf("%d connections to sshd, %d answers, %d sessions", opened.Load(), answers.Load(), len(server.current()))
 	}
@@ -52,22 +62,18 @@ func TestOtherKey(t *testing.T) {
 
 // A stranger gets no answer, whatever they send, and cannot disturb a session.
 func TestStranger(t *testing.T) {
-	c, server, _, _ := startOpen(t, func(server string) (string, *Client) { return startClient(t, server) })
+	c, server, _, _ := startOpen(t, nil)
 	session := server.current()[0]
-	stranger, err := net.Dial("udp4", server.address())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stranger.Close()
+	stranger := dial(t, "udp4", server.address())
 
 	for range 200 {
 		stranger.Write(randomBytes(rand.IntN(packet.MaxSize)))
 		for _, h := range []packet.Header{
 			{Kind: packet.Hello, Session: rand.Uint64()},
-			{Kind: packet.Hello, Session: session.keys.Session()},
-			{Kind: packet.HelloOK, Session: session.keys.Session()},
+			{Kind: packet.Hello, Session: session.keys.Session},
+			{Kind: packet.HelloOK, Session: session.keys.Session},
 			{Kind: packet.Encrypted, Session: rand.Uint64(), Number: 1},
-			{Kind: packet.Encrypted, Session: session.keys.Session(), Number: 1 << 40},
+			{Kind: packet.Encrypted, Session: session.keys.Session, Number: 1 << 40},
 		} {
 			stranger.Write(append(h.Encode(), randomBytes(rand.IntN(100))...))
 		}
@@ -101,11 +107,7 @@ func TestReplay(t *testing.T) {
 		}
 		return now
 	})
-	stranger, err := net.Dial("udp4", server.address())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stranger.Close()
+	stranger := dial(t, "udp4", server.address())
 	sendAgain := func() {
 		mu.Lock()
 		defer mu.Unlock()
@@ -127,11 +129,7 @@ func TestReplay(t *testing.T) {
 	}
 
 	addr, client := startClient(t, bridge)
-	c, err := net.Dial("tcp4", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
+	c := dial(t, "tcp4", addr)
 	expectEcho(t, c, "first")
 	mac := server.current()[0].address()
 	sendAgain()
@@ -191,16 +189,10 @@ func TestLostHello(t *testing.T) {
 	if err := echo(addr, []byte("first")); err != nil {
 		t.Error(err)
 	}
-	started := 0
-	for _, session := range server.current() {
-		if session.started() {
-			started++
-		}
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if started != 1 || len(lost) != 3 {
-		t.Errorf("tunnel-server has %d sessions, lost %v", started, lost)
+	if n := server.startedCount(); n != 1 || len(lost) != 3 {
+		t.Errorf("tunnel-server has %d sessions, lost %v", n, lost)
 	}
 }
 
@@ -243,29 +235,23 @@ func TestFakeAnswer(t *testing.T) {
 func TestLostPong(t *testing.T) {
 	var losing atomic.Bool
 	var hellos atomic.Int32
-	c, server, _, _ := startOpen(t, func(server string) (string, *Client) {
-		return startClient(t, startBridge(t, server, func(b []byte, fromMac bool) []time.Duration {
+	c, server, _, _ := startOpen(t, func(server string) string {
+		return startBridge(t, server, func(b []byte, fromMac bool) []time.Duration {
 			if packet.Kind(b[1]) == packet.HelloOK {
 				hellos.Add(1)
 			} else if losing.Load() && !fromMac {
 				return nil
 			}
 			return now
-		}))
+		})
 	})
 	hellos.Store(0)
 	losing.Store(true)
 	waitFor(t, "tunnel-mac asks for a new session", func() bool { return hellos.Load() >= 2 })
 	losing.Store(false)
 	expectEcho(t, c, "still here")
-	started := 0
-	for _, session := range server.current() {
-		if session.started() {
-			started++
-		}
-	}
-	if started != 1 {
-		t.Errorf("tunnel-server has %d sessions", started)
+	if n := server.startedCount(); n != 1 {
+		t.Errorf("tunnel-server has %d sessions", n)
 	}
 }
 
@@ -325,17 +311,9 @@ func TestQuickStart(t *testing.T) {
 func TestRestartWhileOpen(t *testing.T) {
 	pingEvery = time.Hour // only typing may show it
 	defer func() { pingEvery = 300 * time.Millisecond }()
-	c, first, _, _ := startOpen(t, func(server string) (string, *Client) { return startClient(t, server) })
+	c, first, _, _ := startOpen(t, nil)
 	first.path.conn.Close()
 	startServer(t, first.address(), startEcho(t))
 
-	start := time.Now()
-	c.SetDeadline(start.Add(4 * time.Second))
-	io.WriteString(c, "x")
-	if n, err := c.Read(make([]byte, 1)); n > 0 || err == nil {
-		t.Errorf("got %d bytes from a connection that is gone", n)
-	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
-		t.Error("the connection did not end")
-	}
-	t.Logf("it ended after %v", time.Since(start).Round(time.Millisecond))
+	expectClosed(t, c, "x")
 }

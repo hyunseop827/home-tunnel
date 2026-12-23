@@ -96,8 +96,7 @@ func (s *sender) ack(p *packet.Packet, now time.Time) {
 	var lost []*piece
 	var newest *piece // the ACK is the answer to this one
 	notLost := 0
-	s.share.window.heard(now)
-	overtaken, lowest := s.share.window.limits()
+	overtaken, lowest := s.share.window.heard(now)
 	rows, all := p.Got, len(p.Got) < packet.MaxGot // if the list is full, there may be more rows
 	left := s.waiting[:0]
 	for _, w := range s.waiting {
@@ -154,10 +153,7 @@ func (s *sender) late(now time.Time) *piece {
 
 // untilLate is the time left until late returns a piece.
 func (s *sender) untilLate(now time.Time) time.Duration {
-	timeout := s.share.window.timeout()
-	for range min(s.tries, 10) { // if there is still no ACK, wait longer
-		timeout *= 2
-	}
+	timeout := s.share.window.timeout() << min(s.tries, 10) // if there is still no ACK, wait twice as long
 	return min(timeout, maxTimeout) - now.Sub(s.since)
 }
 
