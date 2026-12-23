@@ -123,11 +123,20 @@ To learn: sliding window, congestion control
 
 How it works is in the [security document](04-security.md).
 
-- [ ] Make a key on the Mac and register the public one on the home server
+- [x] Make a key on the Mac and register the public one on the home server
 - [x] Make new keys for every session (with a Noise library)
 - [x] Block replay attacks
-- [ ] Check that a key that is not registered is refused
-- [ ] Limit what the service can reach on the home server (systemd sandbox options)
+- [x] Check that a key that is not registered is refused
+- [x] Limit what the service can reach on the home server (systemd sandbox options)
+
+Checked with the real home server (2026-12-23): `tunnel-server` refused a key that is not registered, and `systemd-analyze security` says 1.3 (0 is best, 10 is worst).
+
+100 MB with encryption, on the same Wi-Fi as in step 4. It is only one try, and the Wi-Fi changes all the time:
+
+| Direction | Plain `scp` | Tunnel |
+|---|---|---|
+| Mac to home server | 10.5 MB/s | 7.4 MB/s |
+| Home server to Mac | 7.3 MB/s | 6.7 MB/s |
 
 To learn: key exchange, authenticated encryption
 
