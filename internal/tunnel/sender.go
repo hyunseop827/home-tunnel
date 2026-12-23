@@ -81,11 +81,11 @@ func (s *sender) take() *piece {
 	return w
 }
 
-// sent notes the packet number and the time after a piece was sent.
-func (s *sender) sent(w *piece, number uint64, now time.Time) {
-	w.number, w.sentAt = number, now
+// sent notes the packet number of a piece and when it was sent.
+func (s *sender) sent(w *piece, number uint64, at time.Time) {
+	w.number, w.sentAt = number, at
 	if s.share.flying == 1 {
-		s.since = now
+		s.since = at
 	}
 }
 

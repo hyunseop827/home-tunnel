@@ -47,7 +47,7 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	go s.readTCP(st, tcp, fromTCP)
 	go s.writeTCP(st, tcp, toTCP)
 
-	send := func(p packet.Packet) uint64 {
+	send := func(p packet.Packet) (number uint64, at time.Time) {
 		p.Stream = st.id
 		return s.send(p)
 	}
@@ -58,7 +58,8 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	timer := time.NewTimer(0)
 	for !st.stopped() && !(out.finished() && in.ended) {
 		for w := out.take(); w != nil; w = out.take() {
-			out.sent(w, send(w.packet), time.Now())
+			number, at := send(w.packet)
+			out.sent(w, number, at)
 		}
 
 		// select does one thing that is ready. If a channel is nil, it is never chosen.
@@ -116,7 +117,8 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 				if DropPercent > 0 {
 					log.Printf("stream %d: no ACK for seq %d, sending it again", st.id, w.packet.Seq)
 				}
-				out.sent(w, send(w.packet), now)
+				number, at := send(w.packet)
+				out.sent(w, number, at)
 			}
 			if out.mustAsk(now) {
 				send(packet.Packet{Type: packet.AckAsk})

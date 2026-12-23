@@ -85,7 +85,7 @@ How to start both programs is in the [README](../README.md).
 - [x] A systemd service that starts `tunnel-server` as a normal account, not as root
 - [x] Start the service on the home server
 - [x] Check `ssh` and `scp`
-- [ ] Close the lid of the Mac for a few minutes and check that `ssh` goes on
+- [x] Close the lid of the Mac for a few minutes and check that `ssh` goes on
 
 Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer. On the home Wi-Fi this was 0.2 MB/s.
 
@@ -96,9 +96,18 @@ To learn: running and managing programs on Linux
 - [x] Send many pieces at a time
 - [x] Send less when a queue gets long or pieces get lost
 - [x] Measure with a simulated network (see below)
-- [ ] Send the same large file with plain `scp` and through the tunnel, and compare
-- [ ] Check that typing in `ssh` stays quick while the file is being sent
+- [x] Send the same large file with plain `scp` and through the tunnel, and compare
+- [x] Check that typing in `ssh` stays quick while the file is being sent
 - [ ] Check VS Code Remote-SSH
+
+100 MB on the home Wi-Fi (2026-12-23):
+
+| Direction | Plain `scp` | Tunnel |
+|---|---|---|
+| Mac to home server | 9.0 MB/s | 8.6 MB/s |
+| Home server to Mac | 10.0 MB/s | 9.4 MB/s |
+
+At first the tunnel only sent 5.3 MB/s. The receive buffer of the home server was too small, so 0.5% of the packets got lost there (`RcvbufErrors` in `/proc/net/snmp`). The setting for it is in the [README](../README.md).
 
 Both programs with a real `ssh` and `scp` over a simulated network (2026-12-22):
 

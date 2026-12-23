@@ -17,9 +17,13 @@ Install it and start it at every boot:
 git clone git@github.com:hyunseop827/home-tunnel.git ~/developer/home-tunnel
 cd ~/developer/home-tunnel
 go build -o bin/tunnel-server ./cmd/tunnel-server
+echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/90-tunnel-server.conf
+sudo sysctl -p /etc/sysctl.d/90-tunnel-server.conf
 sudo cp systemd/tunnel-server.service /etc/systemd/system/
 sudo systemctl enable --now tunnel-server
 ```
+
+The two lines with `sysctl` allow a receive buffer of 4 MB. Wi-Fi hands over many packets at the same moment. If they do not fit, they get lost and large files are slow. This is a setting of the Linux kernel, so it is the same on every distribution. From Linux 6.18 on, 4 MB is already the normal value. Debian 13 has an older kernel.
 
 Update:
 

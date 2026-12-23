@@ -49,18 +49,21 @@ func newSession(conn *net.UDPConn, id uint64, peer netip.AddrPort) *Session {
 }
 
 // send fills in the session number and the packet number and sends the packet over UDP.
-// It returns the packet number.
-func (s *Session) send(p packet.Packet) uint64 {
+// It returns the packet number and the time right before it was sent. The time after it would be too
+// late: the system can stop the program for a moment, and then the answer is there first.
+func (s *Session) send(p packet.Packet) (number uint64, at time.Time) {
 	s.mu.Lock()
 	s.number++
 	p.Session, p.Number = s.id, s.number
 	peer := s.peer
 	s.mu.Unlock()
 
+	b := p.Encode()
+	at = time.Now()
 	if rand.IntN(100) < DropPercent {
-		return p.Number // test: act as if it was sent. The same as getting lost on the internet
+		return p.Number, at // test: act as if it was sent. The same as getting lost on the internet
 	}
-	_, err := s.conn.WriteToUDPAddrPort(p.Encode(), peer)
+	_, err := s.conn.WriteToUDPAddrPort(b, peer)
 	switch {
 	case err == nil:
 		s.failing.Store(false)
@@ -69,7 +72,7 @@ func (s *Session) send(p packet.Packet) uint64 {
 	case !s.failing.Swap(true): // without Wi-Fi every packet fails, so only log the first one
 		log.Printf("cannot send UDP: %v", err)
 	}
-	return p.Number
+	return p.Number, at
 }
 
 // heard notes where a packet came from. The Mac can move to another Wi-Fi in the middle of a session,
@@ -152,9 +155,26 @@ func (s *Session) handle(p *packet.Packet) {
 	}
 }
 
+// bufferSize is how many bytes may wait in the system until the program reads them. Wi-Fi hands over up to
+// a few hundred packets at the same moment, and what does not fit is lost.
+const bufferSize = 4 << 20
+
+// growBuffer asks the system for bufferSize and returns what it really gives.
+func growBuffer(conn *net.UDPConn) (size int) {
+	conn.SetReadBuffer(bufferSize)
+	if raw, err := conn.SyscallConn(); err == nil {
+		raw.Control(func(fd uintptr) {
+			size, _ = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF)
+		})
+	}
+	return size
+}
+
 // receive keeps reading UDP packets and passes the ones that follow the rules to handler.
 func receive(conn *net.UDPConn, handler func(*packet.Packet, netip.AddrPort)) error {
-	conn.SetReadBuffer(4 << 20) // many packets can arrive at once
+	if size := growBuffer(conn); size < bufferSize {
+		log.Printf("the system only gives a receive buffer of %d KB, so large files are slow. See README.md", size>>10)
+	}
 	otherVersion := false
 	buf := make([]byte, packet.MaxSize+1)
 	for {

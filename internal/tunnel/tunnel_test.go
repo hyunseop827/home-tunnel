@@ -230,6 +230,28 @@ func TestBadNetwork(t *testing.T) {
 	expectNoStreams(t, server, client)
 }
 
+// The time of a packet must be from right before it was sent. If it is from after that, a round trip can
+// look much shorter than it was.
+func TestSendTime(t *testing.T) {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	s := newSession(conn, 1, conn.LocalAddr().(*net.UDPAddr).AddrPort())
+	early := 0
+	for range 1000 {
+		start := time.Now()
+		_, at := s.send(packet.Packet{Type: packet.Data, Data: make([]byte, packet.MaxData)})
+		if at.Sub(start) < time.Since(at) { // the system needs most of the time
+			early++
+		}
+	}
+	if early < 500 {
+		t.Errorf("only %d of 1000 times were from before sending", early)
+	}
+}
+
 // If a connection is cut in the middle of a large file, the others must go on.
 func TestCutFile(t *testing.T) {
 	var count atomic.Int32

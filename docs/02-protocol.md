@@ -77,7 +77,7 @@ In an ACK, "newest" is the highest packet number that has arrived in this stream
 2. Keep a piece until there is an ACK for it.
 3. A piece is lost when it has not arrived, but a packet that was sent at least 3 packets later has. Lost pieces are sent before new ones. If a lost piece arrives after all, the network only mixed up the order. Then double the 3, up to 256.
 4. If there is no ACK for too long, send the oldest piece again. "Too long" is 1 second at first and then follows the round trip time. It is at least 0.05 seconds. If there is still no ACK, double it, up to 3 seconds.
-5. The round trip time is the time between sending the packet that the ACK calls "newest" and getting the ACK.
+5. The round trip time is the time from right before sending the packet that the ACK calls "newest" until getting the ACK.
 6. Do not send a seq at or above the limit in the ACKs of the other side. Before the first ACK the limit is 2,048.
 7. If the limit stops everything and no piece is waiting for an ACK, send ACK_ASK every 0.5 seconds.
 8. On a quiet stream, send ACK_ASK every minute. A RESET is not sent again, so it can get lost. If the other side has ended the stream, this brings another RESET.
@@ -113,6 +113,7 @@ Most TCP connections do not look at the queue. They get faster until something i
 5. Answer OPEN, DATA and FIN with an ACK. If several are waiting, one ACK is enough for all of them. It has at most 100 rows, smallest seq first. If there are 100, more seqs may have arrived after the last row.
 6. The limit is the seq needed next plus the free slots. A stream has 2,048 slots. A limit that was sent is never lowered.
 7. When at least half of the slots have become free again, send an ACK with the new limit.
+8. The system keeps packets in a buffer until the program reads them. Wi-Fi hands over up to a few hundred packets at the same moment, and what does not fit is lost. So ask for a buffer of 4 MB. Linux only gives it if `net.core.rmem_max` allows it (see the [README](../README.md)).
 
 ## Closing a stream
 
