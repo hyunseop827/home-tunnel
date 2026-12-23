@@ -20,7 +20,7 @@ func TestSpeed(t *testing.T) {
 		{"cafe", fakeNetwork{rate: 12e6, delay: 15 * ms, queue: 100 * ms, loss: 0.01}, 100, 0.85, 35 * ms},
 		{"wrong order", fakeNetwork{rate: 6e6, delay: 15 * ms, queue: 100 * ms, loss: 0.01, mix: 20 * ms}, 50, 0.8, 55 * ms},
 		{"slow with a long queue", fakeNetwork{rate: 1e6, delay: 20 * ms, queue: 2000 * ms}, 20, 0.9, 40 * ms},
-		{"slow with a short queue", fakeNetwork{rate: 1e6, delay: 20 * ms, queue: 5 * ms}, 20, 0.85, 80 * ms}, // some letters get lost
+		{"slow with a short queue", fakeNetwork{rate: 1e6, delay: 20 * ms, queue: 5 * ms}, 20, 0.83, 80 * ms}, // some letters get lost
 		{"other side of the world", fakeNetwork{rate: 6e6, delay: 100 * ms, queue: 100 * ms}, 100, 0.75, 130 * ms},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,5 +1,8 @@
 // Package packet makes and reads the packets that are sent over UDP.
 // The rules are in docs/02-protocol.md. Both programs use this code.
+//
+// Every UDP packet starts with a Header. In most of them a Packet follows. It is encrypted by the
+// package secure.
 package packet
 
 import (
@@ -8,29 +11,72 @@ import (
 )
 
 const (
-	Version    = 2    // raise this when the rules change
-	HeaderSize = 18   // version 1 + type 1 + session number 8 + packet number 8
+	Version    = 3    // raise this when the rules change
+	HeaderSize = 18   // version 1 + kind 1 + session number 8 + packet number 8
 	MaxData    = 1150 // largest piece of data
 	MaxSize    = 1200 // largest UDP packet
 	MaxGot     = 100  // most rows of early seqs in one ACK
 )
 
+// Kind tells what follows the header.
+type Kind byte
+
+const (
+	Hello     Kind = 1 // the Mac asks for a session
+	HelloOK   Kind = 2 // the answer to it
+	Encrypted Kind = 3 // a Packet
+)
+
+// Header is the start of every UDP packet. It is not encrypted, because the other side must read it first
+// to know which keys to use. But it is a part of the check value, so nobody can change it.
+type Header struct {
+	Kind    Kind
+	Session uint64 // session number
+	Number  uint64 // packet number. 0 in HELLO and HELLO_OK
+}
+
+// Encode turns the header into bytes. There is room to append the rest of the packet.
+func (h Header) Encode() []byte {
+	b := make([]byte, 0, MaxSize)
+	b = append(b, Version, byte(h.Kind))
+	b = binary.BigEndian.AppendUint64(b, h.Session)
+	return binary.BigEndian.AppendUint64(b, h.Number)
+}
+
+// DecodeHeader reads the header of a UDP packet.
+func DecodeHeader(b []byte) (Header, error) {
+	if len(b) < HeaderSize || len(b) > MaxSize {
+		return Header{}, ErrInvalid
+	}
+	if b[0] != Version {
+		return Header{}, ErrVersion
+	}
+	h := Header{Kind(b[1]), binary.BigEndian.Uint64(b[2:10]), binary.BigEndian.Uint64(b[10:18])}
+	switch h.Kind {
+	case Hello, HelloOK:
+		if h.Number != 0 {
+			return Header{}, ErrInvalid
+		}
+	case Encrypted:
+	default:
+		return Header{}, ErrInvalid
+	}
+	return h, nil
+}
+
 // Type is the type of a packet.
 type Type byte
 
 const (
-	Hello     Type = 1
-	HelloOK   Type = 2
-	NoSession Type = 3
-	Ping      Type = 4
-	Pong      Type = 5
-	Bye       Type = 6
-	Open      Type = 10
-	Data      Type = 11
-	Fin       Type = 12
-	Ack       Type = 13
-	Reset     Type = 14
-	AckAsk    Type = 15
+	Ping   Type = 1
+	Pong   Type = 2
+	Bye    Type = 3
+	Open   Type = 10
+	Data   Type = 11
+	Fin    Type = 12
+	Ack    Type = 13
+	Reset  Type = 14
+	AckAsk Type = 15
 )
 
 // Why a RESET was sent
@@ -40,17 +86,16 @@ const (
 	ReasonUnknownStream byte = 3 // a stream number that has ended and was forgotten
 )
 
-// Packet is one packet with its fields taken apart.
+// Packet is the encrypted part of a UDP packet with its fields taken apart.
 // Fields that the type does not use are 0.
 type Packet struct {
-	Type    Type
-	Session uint64 // session number
-	Number  uint64 // packet number
-	Value   uint64 // any number. PONG repeats the one in the PING that it answers (PING, PONG)
-	Stream  uint32 // stream number (OPEN to ACK_ASK)
-	Seq     uint32 // order of the piece (OPEN, DATA, FIN)
-	Data    []byte // the data (DATA)
-	Reason  byte   // why the RESET was sent
+	Type   Type
+	Number uint64 // packet number. It is in the header, and only filled in when a packet arrives
+	Value  uint64 // any number. PONG repeats the one in the PING that it answers (PING, PONG)
+	Stream uint32 // stream number (OPEN to ACK_ASK)
+	Seq    uint32 // order of the piece (OPEN, DATA, FIN)
+	Data   []byte // the data (DATA)
+	Reason byte   // why the RESET was sent
 
 	// Only used in ACK.
 	Next   uint32 // the seq needed next. Everything before it has arrived
@@ -67,12 +112,10 @@ var (
 	ErrVersion = errors.New("packet has another version")
 )
 
-// Encode turns the packet into bytes to send over UDP.
+// Encode turns the packet into bytes. They must be encrypted before they are sent.
 func (p *Packet) Encode() []byte {
-	b := make([]byte, 0, HeaderSize+8+len(p.Data))
-	b = append(b, Version, byte(p.Type))
-	b = binary.BigEndian.AppendUint64(b, p.Session)
-	b = binary.BigEndian.AppendUint64(b, p.Number)
+	b := make([]byte, 0, 9+len(p.Data))
+	b = append(b, byte(p.Type))
 
 	switch p.Type {
 	case Ping, Pong:
@@ -100,24 +143,17 @@ func (p *Packet) Encode() []byte {
 	return b
 }
 
-// Decode turns bytes received over UDP into a packet.
-// Data from outside cannot be trusted, so check every length before reading.
+// Decode turns bytes that were decrypted into a packet. Data in it points into b.
+// Do not trust the other side to follow the rules, so check every length before reading.
 func Decode(b []byte) (*Packet, error) {
-	if len(b) < HeaderSize || len(b) > MaxSize {
+	if len(b) == 0 {
 		return nil, ErrInvalid
 	}
-	if b[0] != Version {
-		return nil, ErrVersion
-	}
-	p := &Packet{
-		Type:    Type(b[1]),
-		Session: binary.BigEndian.Uint64(b[2:10]),
-		Number:  binary.BigEndian.Uint64(b[10:18]),
-	}
-	body := b[HeaderSize:]
+	p := &Packet{Type: Type(b[0])}
+	body := b[1:]
 
 	switch p.Type {
-	case Hello, HelloOK, NoSession, Bye:
+	case Bye:
 		if len(body) != 0 {
 			return nil, ErrInvalid
 		}
@@ -142,8 +178,9 @@ func Decode(b []byte) (*Packet, error) {
 		if p.Type == Open && p.Seq != 0 { // OPEN is always the first piece
 			return nil, ErrInvalid
 		}
-		// The buffer is used again for the next packet, so make a copy.
-		p.Data = append([]byte(nil), data...)
+		if p.Type == Data {
+			p.Data = data
+		}
 	case Ack:
 		if len(body) < 22 {
 			return nil, ErrInvalid

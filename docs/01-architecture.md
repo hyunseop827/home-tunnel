@@ -56,6 +56,7 @@ With a cable the IP may change. Then set `192.168.0.10` for the LAN port in the 
 cmd/tunnel-mac/     program for the Mac
 cmd/tunnel-server/  program for the home server
 internal/packet/    makes and reads packets (used by both programs)
+internal/secure/    checks who sent a packet, encrypts it (used by both programs)
 internal/tunnel/    streams, order, resending (used by both programs)
 worker/             Cloudflare Worker (from step 6)
 systemd/            starts tunnel-server at boot
@@ -72,7 +73,6 @@ The code is written on the Mac and pushed to GitHub. Each computer builds only i
 | Go | One file to run, and the Mac can build programs for Linux |
 | Direct by default, relay as a backup | The goal is to use the relay as little as possible |
 | Where to connect is only set in `tunnel-server` | If a packet could choose the address, the whole home network would be open |
-| Home network only until there is encryption | Before that, nobody can tell who sent a packet |
 
 ## Not planned
 
@@ -86,5 +86,5 @@ The code is written on the Mac and pushed to GitHub. Each computer builds only i
 
 - [Packet rules](02-protocol.md)
 - [Plan](03-plan.md)
+- [Security](04-security.md)
 - Exchanging addresses: to be written before step 6
-- Security: to be written before step 5

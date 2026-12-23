@@ -98,7 +98,6 @@ To learn: running and managing programs on Linux
 - [x] Measure with a simulated network (see below)
 - [x] Send the same large file with plain `scp` and through the tunnel, and compare
 - [x] Check that typing in `ssh` stays quick while the file is being sent
-- [ ] Check VS Code Remote-SSH
 
 100 MB on the home Wi-Fi (2026-12-23):
 
@@ -122,11 +121,11 @@ To learn: sliding window, congestion control
 
 ## Step 5: Encryption
 
-Write the security document first.
+How it works is in the [security document](04-security.md).
 
-- [ ] Make a key on each device and register them with each other at home
-- [ ] Exchange a new key for every connection (with a Noise IK library)
-- [ ] Block replay attacks
+- [ ] Make a key on the Mac and register the public one on the home server
+- [x] Make new keys for every session (with a Noise library)
+- [x] Block replay attacks
 - [ ] Check that a key that is not registered is refused
 - [ ] Limit what the service can reach on the home server (systemd sandbox options)
 

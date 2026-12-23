@@ -12,12 +12,49 @@ After=network.target
 [Service]
 # It only passes data to sshd, so it does not need root.
 User=hyunseop
-NoNewPrivileges=yes
-# 0.0.0.0 means every network of this laptop, so it still works when the IP changes. Until there is
-# encryption (step 5 in docs/03-plan.md), do not forward port 9000 in the router.
+# 0.0.0.0 means every network of this laptop, so it still works when the IP changes.
 ExecStart=/home/hyunseop/developer/home-tunnel/bin/tunnel-server -listen 0.0.0.0:9000
 Restart=always
 RestartSec=3
+
+# Packets from the whole internet arrive here. If somebody finds a mistake in tunnel-server, they should
+# not get far. So systemd takes away everything that it does not need. To see what is left:
+#
+#   systemd-analyze security tunnel-server
+
+# In the home folder it only sees the program and the public key of the Mac. It cannot write anywhere.
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/hyunseop/developer/home-tunnel/bin -/home/hyunseop/.config/home-tunnel
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+
+# It does not see other programs and cannot change the settings of the system.
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+
+# It cannot get more rights, not even with sudo. It may only use IPv4 and normal system calls.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# It normally needs less than 100 MB.
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

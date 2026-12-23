@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"tunnel/internal/packet"
+	"tunnel/internal/secure"
 )
 
 // pingEvery is how often tunnel-mac checks the home server. Some routers forget a UDP connection that
@@ -19,23 +20,28 @@ var pingEvery = 25 * time.Second
 // answerTimeout is how long a new ssh waits for the home server.
 var answerTimeout = 5 * time.Second
 
-// askEvery is the time between two tries when the home server does not answer.
-const askEvery = 500 * time.Millisecond
+const (
+	askEvery   = 500 * time.Millisecond // time between two tries when the home server does not answer
+	helloAfter = 2                      // after this many tries, also ask for a new session
+)
 
 // Client is the tunnel-mac side. It makes a session and sends TCP connections through it.
 type Client struct {
-	conn   *net.UDPConn
+	path   *path
+	secret secure.SecretKey
 	server netip.AddrPort
-	closed chan struct{} // closed when conn is closed
+	closed chan struct{} // closed when path is closed
 
 	mu       sync.Mutex
-	session  *Session
-	answer   packet.Packet // what the home server must send to answer the last question
-	answered chan struct{} // closed when that answer has arrived
+	session  *Session      // nil until the home server has answered for the first time
+	hello    *secure.Hello // a HELLO that has no answer yet, or nil
+	ping     uint64        // the value in the last PING
+	answered chan struct{} // closed when the PONG with this value has arrived
 }
 
-// NewClient starts to make a session with server (for example 192.168.0.10:9000).
-func NewClient(server string) (*Client, error) {
+// NewClient starts to make a session with server (for example 192.168.0.10:9000). secret is the key of
+// this Mac.
+func NewClient(server string, secret secure.SecretKey) (*Client, error) {
 	addr, err := net.ResolveUDPAddr("udp4", server)
 	if err != nil {
 		return nil, err
@@ -45,17 +51,22 @@ func NewClient(server string) (*Client, error) {
 		return nil, err
 	}
 	a := addr.AddrPort()
-	c := &Client{conn: conn, server: netip.AddrPortFrom(a.Addr().Unmap(), a.Port()), closed: make(chan struct{})}
+	c := &Client{
+		path:   &path{conn: conn},
+		secret: secret,
+		server: netip.AddrPortFrom(a.Addr().Unmap(), a.Port()),
+		closed: make(chan struct{}),
+	}
 
 	c.mu.Lock()
-	c.connect()
+	c.ask()
 	c.mu.Unlock()
 	go func() {
-		receive(conn, c.handle)
+		c.path.receive(c.handle)
 		close(c.closed)
 	}()
+	ticker := time.NewTicker(pingEvery)
 	go func() {
-		ticker := time.NewTicker(pingEvery)
 		defer ticker.Stop()
 		for {
 			select {
@@ -69,21 +80,14 @@ func NewClient(server string) (*Client, error) {
 	return c, nil
 }
 
-// connect starts a new session. Call it with c.mu locked.
-func (c *Client) connect() {
-	c.session = newSession(c.conn, randomNumber(), c.server)
-	c.ask(packet.Packet{Type: packet.Hello}, packet.Packet{Type: packet.HelloOK})
-}
-
 // check asks the home server if it is still there and still knows the session.
 func (c *Client) check() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	select {
 	case <-c.answered:
-		value := randomNumber()
-		c.ask(packet.Packet{Type: packet.Ping, Value: value}, packet.Packet{Type: packet.Pong, Value: value})
-	default: // the last question has no answer yet, so it is still being asked
+		c.ask()
+	default: // the last PING has no answer yet, so it is still being asked
 	}
 }
 
@@ -94,15 +98,15 @@ func randomNumber() uint64 {
 	return binary.BigEndian.Uint64(b[:])
 }
 
-// ask sends question again and again until answer arrives. Call it with c.mu locked.
-func (c *Client) ask(question, answer packet.Packet) {
-	session, answered := c.session, make(chan struct{})
-	c.answer, c.answered = answer, answered
+// ask sends a PING again and again until the PONG arrives. Call it with c.mu locked.
+func (c *Client) ask() {
+	answered := make(chan struct{})
+	c.ping, c.answered = randomNumber(), answered
 	go func() {
 		ticker := time.NewTicker(askEvery)
 		defer ticker.Stop()
 		for tries := 1; ; tries++ {
-			session.send(question)
+			c.try(tries > helloAfter)
 			select {
 			case <-answered:
 				if tries > 10 {
@@ -120,37 +124,73 @@ func (c *Client) ask(question, answer packet.Packet) {
 	}()
 }
 
-// gotAnswer stops ask. It returns false if it was already stopped. Call it with c.mu locked.
-func (c *Client) gotAnswer() bool {
-	select {
-	case <-c.answered:
-		return false
-	default:
-		close(c.answered)
-		return true
+// try sends the PING once. If there is no session yet, or if tunnel-server may have lost it, it also
+// sends a HELLO. A tunnel-server that has lost the session cannot say so, because it has lost the keys too.
+func (c *Client) try(lost bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var old uint64
+	if c.session != nil {
+		old = c.session.keys.Session()
+		c.session.send(packet.Packet{Type: packet.Ping, Value: c.ping})
+	}
+	if c.hello == nil && (c.session == nil || lost) {
+		c.hello = secure.NewHello(c.secret, randomNumber(), old)
+	}
+	if c.hello != nil {
+		c.path.send(c.hello.Packet, c.server)
 	}
 }
 
 // handle handles packets from the home server.
-func (c *Client) handle(p *packet.Packet, _ netip.AddrPort) {
+func (c *Client) handle(h packet.Header, b []byte, _ netip.AddrPort) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if p.Session != c.session.id {
-		return // a packet of an old session
-	}
+	switch {
+	case h.Kind == packet.HelloOK && c.hello != nil && h.Session == c.hello.Session:
+		c.connect(b)
 
-	switch p.Type {
-	case packet.HelloOK, packet.Pong:
-		if p.Type == c.answer.Type && p.Value == c.answer.Value && c.gotAnswer() && p.Type == packet.HelloOK {
-			log.Printf("connected to the home server (%s)", c.server)
+	case h.Kind == packet.Encrypted && c.session != nil && h.Session == c.session.keys.Session():
+		p := c.session.open(b)
+		if p == nil {
+			return
 		}
-	case packet.NoSession: // tunnel-server was restarted
+		switch p.Type {
+		case packet.Pong:
+			c.gotPong(p.Value)
+		case packet.Data, packet.Fin, packet.Ack, packet.AckAsk, packet.Reset:
+			c.session.handle(p)
+		}
+	}
+}
+
+// connect reads the HELLO_OK. If tunnel-server does not know the old session any more, it starts to use the
+// new one. Call it with c.mu locked.
+func (c *Client) connect(helloOK []byte) {
+	keys, known, err := c.hello.Finish(helloOK)
+	c.hello = nil // it is used up. If there still is no PONG, try makes a new one
+	if err != nil || known {
+		return
+	}
+	if c.session != nil {
 		log.Print("the home server does not know this session, connecting again")
-		c.gotAnswer()
 		c.session.end()
-		c.connect()
-	case packet.Data, packet.Fin, packet.Ack, packet.AckAsk, packet.Reset:
-		c.session.handle(p)
+	}
+	c.session = newSession(c.path, keys, c.server)
+	c.session.check = c.check
+	c.session.send(packet.Packet{Type: packet.Ping, Value: c.ping}) // the session only counts after this
+	log.Printf("connected to the home server (%s)", c.server)
+}
+
+// gotPong stops ask if this is the PONG that it waits for. Call it with c.mu locked.
+func (c *Client) gotPong(value uint64) {
+	select {
+	case <-c.answered:
+	default:
+		if value == c.ping {
+			c.hello = nil
+			close(c.answered)
+		}
 	}
 }
 
@@ -168,7 +208,7 @@ func (c *Client) Serve(ln *net.TCPListener) error {
 func (c *Client) open(tcp *net.TCPConn) {
 	session := c.reach()
 	if session == nil {
-		log.Print("no answer from the home server, closing the connection. Is tunnel-server running, and is it as new as tunnel-mac?")
+		log.Print("no answer from the home server, closing the connection. Is tunnel-server running, is it as new as tunnel-mac, and is the key of this Mac registered there?")
 		tcp.Close()
 		return
 	}
@@ -185,25 +225,17 @@ func (c *Client) open(tcp *net.TCPConn) {
 // restarted, this is a new session. It returns nil if there is no answer in time.
 func (c *Client) reach() *Session {
 	c.check()
-	timeout := time.After(answerTimeout)
-	for {
-		c.mu.Lock()
-		session, answered := c.session, c.answered
-		c.mu.Unlock()
-
-		select {
-		case <-answered:
-		case <-timeout:
-			return nil
-		}
-
-		c.mu.Lock()
-		current := c.session
-		c.mu.Unlock()
-		if session == current {
-			return session
-		}
+	c.mu.Lock()
+	answered := c.answered
+	c.mu.Unlock()
+	select {
+	case <-answered:
+	case <-time.After(answerTimeout):
+		return nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.session
 }
 
 // Close tells the home server that tunnel-mac stops, so that it ends the connections to sshd.
@@ -211,8 +243,10 @@ func (c *Client) Close() {
 	c.mu.Lock()
 	session := c.session
 	c.mu.Unlock()
-	for range 3 { // there is no answer to BYE, so send it more than once in case one gets lost
-		session.send(packet.Packet{Type: packet.Bye})
+	if session != nil {
+		for range 3 { // there is no answer to BYE, so send it more than once in case one gets lost
+			session.send(packet.Packet{Type: packet.Bye})
+		}
 	}
-	c.conn.Close()
+	c.path.conn.Close()
 }

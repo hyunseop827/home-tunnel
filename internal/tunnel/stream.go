@@ -114,6 +114,9 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 		case <-timer.C:
 			now := time.Now()
 			if w := out.late(now); w != nil {
+				if s.check != nil {
+					s.check() // maybe tunnel-server was restarted
+				}
 				if DropPercent > 0 {
 					log.Printf("stream %d: no ACK for seq %d, sending it again", st.id, w.packet.Seq)
 				}

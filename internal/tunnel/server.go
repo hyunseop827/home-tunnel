@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"log"
 	"net"
 	"net/netip"
@@ -8,23 +9,30 @@ import (
 	"time"
 
 	"tunnel/internal/packet"
+	"tunnel/internal/secure"
 )
 
 // forgetAfter is how long a session is kept when nothing arrives from the Mac. It is this long so that
 // ssh still works in the morning when the lid of the Mac was closed for the night.
 var forgetAfter = 24 * time.Hour
 
+// startTimeout is how long a new session is kept when nothing arrives after the HELLO. Somebody could have
+// recorded the HELLO and sent it again, or only know the public key of the Mac.
+var startTimeout = 10 * time.Second
+
 // Server is the tunnel-server side. It passes connections that arrive over UDP to target (sshd).
 type Server struct {
-	conn   *net.UDPConn
-	target string // where to connect. This is never read from a packet
+	path   *path
+	mac    secure.PublicKey // only the Mac with this key can connect
+	target string           // where to connect. This is never read from a packet
 
 	mu       sync.Mutex
 	sessions map[uint64]*Session
+	warnedAt time.Time // when the last HELLO with another key was logged
 }
 
-// NewServer waits for UDP on listen. When a connection arrives, it connects to target.
-func NewServer(listen, target string) (*Server, error) {
+// NewServer waits for UDP on listen. When a connection from the Mac arrives, it connects to target.
+func NewServer(listen, target string, mac secure.PublicKey) (*Server, error) {
 	addr, err := net.ResolveUDPAddr("udp4", listen)
 	if err != nil {
 		return nil, err
@@ -33,35 +41,32 @@ func NewServer(listen, target string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{conn: conn, target: target, sessions: make(map[uint64]*Session)}, nil
+	return &Server{path: &path{conn: conn}, mac: mac, target: target, sessions: make(map[uint64]*Session)}, nil
 }
 
-func (s *Server) Serve() error { return receive(s.conn, s.handle) }
+func (s *Server) Serve() error { return s.path.receive(s.handle) }
 
-func (s *Server) handle(p *packet.Packet, from netip.AddrPort) {
-	s.mu.Lock()
-	session := s.sessions[p.Session]
-	if session == nil && p.Type == packet.Hello {
-		session = newSession(s.conn, p.Session, from)
-		session.forget = time.AfterFunc(forgetAfter, func() { s.end(session, "the Mac was quiet for too long") })
-		s.sessions[p.Session] = session
-		log.Printf("new session (%s)", from)
+// handle handles packets from the Mac. If a packet is not from the Mac, there is no answer. So a
+// stranger does not even find out that there is a tunnel.
+func (s *Server) handle(h packet.Header, b []byte, from netip.AddrPort) {
+	if h.Kind == packet.Hello {
+		s.hello(h, b, from)
+		return
 	}
+	s.mu.Lock()
+	session := s.sessions[h.Session]
 	s.mu.Unlock()
-
 	if session == nil {
-		if p.Type != packet.Bye {
-			reply := packet.Packet{Type: packet.NoSession, Session: p.Session}
-			s.conn.WriteToUDPAddrPort(reply.Encode(), from)
-		}
+		return
+	}
+	p := session.open(b)
+	if p == nil {
 		return
 	}
 	session.forget.Reset(forgetAfter) // the Mac is still there, so start counting again
 	session.heard(p, from)
 
 	switch p.Type {
-	case packet.Hello:
-		session.send(packet.Packet{Type: packet.HelloOK})
 	case packet.Ping:
 		session.send(packet.Packet{Type: packet.Pong, Value: p.Value})
 	case packet.Bye:
@@ -76,14 +81,42 @@ func (s *Server) handle(p *packet.Packet, from netip.AddrPort) {
 	}
 }
 
+// hello answers a HELLO, if the other side knows the public key of the Mac. The first encrypted packet
+// then shows if it really is the Mac.
+func (s *Server) hello(h packet.Header, b []byte, from netip.AddrPort) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session := s.sessions[h.Session]
+	if session == nil {
+		known := func(old uint64) bool { return s.sessions[old] != nil }
+		helloOK, keys, err := secure.Answer(s.mac, b, known)
+		if err != nil {
+			if time.Since(s.warnedAt) > time.Minute { // or strangers could fill the log
+				s.warnedAt = time.Now()
+				log.Printf("refused %s, its key is not registered", from)
+			}
+			return
+		}
+		session = newSession(s.path, keys, from)
+		session.hello, session.helloOK = bytes.Clone(b), helloOK
+		session.forget = time.AfterFunc(startTimeout, func() { s.end(session, "the Mac was quiet for too long") })
+		s.sessions[h.Session] = session
+	}
+	if bytes.Equal(b, session.hello) { // the same HELLO always gets the same answer
+		s.path.send(session.helloOK, from)
+	}
+}
+
 // end forgets a session and closes its connections to sshd.
 func (s *Server) end(session *Session, why string) {
 	s.mu.Lock()
-	delete(s.sessions, session.id)
+	delete(s.sessions, session.keys.Session())
 	s.mu.Unlock()
 	session.forget.Stop()
 	session.end()
-	log.Printf("session ended: %s", why)
+	if session.started() {
+		log.Printf("session ended: %s", why)
+	}
 }
 
 // open connects to sshd and passes the data on. Packets that arrive meanwhile wait in st.in.

@@ -7,38 +7,41 @@ ssh ──TCP── tunnel-mac ══UDP══ tunnel-server ──TCP── ssh
      (on the Mac)     (internet)    (on the home server)
 ```
 
-**Not finished.** For now it only works on the home Wi-Fi, and there is no encryption yet. Do not forward port 9000 in the router before step 5 of the [plan](docs/03-plan.md) is done.
+**Not finished.** For now it only works on the home Wi-Fi. The next steps are in the [plan](docs/03-plan.md).
 
-## On the home server
+## Install
 
-Install it and start it at every boot:
+Only one Mac can connect. It has a secret key, and the home server only knows the public key that belongs to it. This works like `~/.ssh/authorized_keys`.
 
-```sh
-git clone git@github.com:hyunseop827/home-tunnel.git ~/developer/home-tunnel
-cd ~/developer/home-tunnel
-go build -o bin/tunnel-server ./cmd/tunnel-server
-echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/90-tunnel-server.conf
-sudo sysctl -p /etc/sysctl.d/90-tunnel-server.conf
-sudo cp systemd/tunnel-server.service /etc/systemd/system/
-sudo systemctl enable --now tunnel-server
-```
+1. On the home server, build `tunnel-server`:
+
+   ```sh
+   git clone git@github.com:hyunseop827/home-tunnel.git ~/developer/home-tunnel
+   cd ~/developer/home-tunnel
+   go build -o bin/tunnel-server ./cmd/tunnel-server
+   ```
+
+2. On the Mac, make the keys in the folder of this project. This prints the public key:
+
+   ```sh
+   go run ./cmd/tunnel-mac keygen
+   ```
+
+3. On the home server, register the public key and start `tunnel-server` at every boot:
+
+   ```sh
+   bin/tunnel-server register PUBLIC_KEY
+   echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/90-tunnel-server.conf
+   sudo sysctl -p /etc/sysctl.d/90-tunnel-server.conf
+   sudo cp systemd/tunnel-server.service /etc/systemd/system/
+   sudo systemctl enable --now tunnel-server
+   ```
 
 The two lines with `sysctl` allow a receive buffer of 4 MB. Wi-Fi hands over many packets at the same moment. If they do not fit, they get lost and large files are slow. This is a setting of the Linux kernel, so it is the same on every distribution. From Linux 6.18 on, 4 MB is already the normal value. Debian 13 has an older kernel.
 
-Update:
+## Connect
 
-```sh
-cd ~/developer/home-tunnel
-git pull
-go build -o bin/tunnel-server ./cmd/tunnel-server
-sudo systemctl restart tunnel-server
-```
-
-Then start `tunnel-mac` again too. Both programs must have the same version.
-
-## On the Mac
-
-Keep this running in the folder of this project:
+Keep this running on the Mac, in the folder of this project:
 
 ```sh
 go run ./cmd/tunnel-mac -server 192.168.0.10:9000
@@ -50,8 +53,26 @@ Connect in another window:
 ssh -p 2222 hyunseop@127.0.0.1
 ```
 
+## Update
+
+On the home server:
+
+```sh
+cd ~/developer/home-tunnel
+git pull
+go build -o bin/tunnel-server ./cmd/tunnel-server
+sudo cp systemd/tunnel-server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart tunnel-server
+```
+
+Then start `tunnel-mac` again too. Both programs must have the same version.
+
+If somebody else gets the secret key, delete `~/.config/home-tunnel/key` on the Mac, run `keygen` again, register the new public key and restart both programs.
+
 ## Documents
 
 - [Architecture](docs/01-architecture.md)
 - [Packet rules](docs/02-protocol.md)
 - [Plan](docs/03-plan.md)
+- [Security](docs/04-security.md)

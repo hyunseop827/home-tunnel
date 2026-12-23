@@ -5,74 +5,66 @@
 //	window.go    how much may be on its way at the same time
 //	stream.go    one stream: connects TCP, sender and receiver
 //	session.go   one session and the streams in it
+//	path.go      sends and receives UDP packets
 //	client.go    the part that tunnel-mac uses
 //	server.go    the part that tunnel-server uses
 package tunnel
 
 import (
-	"errors"
 	"log"
-	"math/rand/v2"
-	"net"
 	"net/netip"
 	"sync"
-	"sync/atomic"
-	"syscall"
 	"time"
 
 	"tunnel/internal/packet"
+	"tunnel/internal/secure"
 )
-
-// DropPercent is for tests. It is how many of 100 packets to drop on purpose.
-// It is only set once, when the program starts.
-var DropPercent = 0
 
 // Session is one session between the Mac and the home server. It can have many TCP connections.
 type Session struct {
-	id      uint64
-	conn    *net.UDPConn
-	failing atomic.Bool // the last packet could not be sent
-	forget  *time.Timer // ends the session when the Mac was quiet for too long (only in tunnel-server)
-	window  *window     // how much may be on its way at the same time
+	path   *path
+	keys   *secure.Keys
+	window *window // how much may be on its way at the same time
+
+	check func() // asks if tunnel-server still knows the session (only in tunnel-mac)
+
+	hello, helloOK []byte      // how the session started (only in tunnel-server)
+	forget         *time.Timer // ends the session when the Mac was quiet for too long (only in tunnel-server)
 
 	mu         sync.Mutex         // stops several goroutines from changing the values below at the same time
 	peer       netip.AddrPort     // where to send packets
-	number     uint64             // the last packet number that was used
-	newest     uint64             // the highest packet number that arrived
+	newest     uint64             // the highest packet number that arrived (only in tunnel-server)
 	streams    map[uint32]*stream // streams that ended stay as nil
 	lastStream uint32             // the last stream number that newStream used
 	ended      bool
 }
 
-func newSession(conn *net.UDPConn, id uint64, peer netip.AddrPort) *Session {
-	return &Session{id: id, conn: conn, peer: peer, window: newWindow(time.Now()), streams: make(map[uint32]*stream)}
+func newSession(path *path, keys *secure.Keys, peer netip.AddrPort) *Session {
+	return &Session{path: path, keys: keys, peer: peer, window: newWindow(time.Now()), streams: make(map[uint32]*stream)}
 }
 
-// send fills in the session number and the packet number and sends the packet over UDP.
-// It returns the packet number and the time right before it was sent. The time after it would be too
-// late: the system can stop the program for a moment, and then the answer is there first.
+// send encrypts a packet and sends it. It returns the packet number and the time right before it was sent.
 func (s *Session) send(p packet.Packet) (number uint64, at time.Time) {
+	number, b := s.keys.Seal(p.Encode())
 	s.mu.Lock()
-	s.number++
-	p.Session, p.Number = s.id, s.number
 	peer := s.peer
 	s.mu.Unlock()
+	return number, s.path.send(b, peer)
+}
 
-	b := p.Encode()
-	at = time.Now()
-	if rand.IntN(100) < DropPercent {
-		return p.Number, at // test: act as if it was sent. The same as getting lost on the internet
+// open decrypts a packet. It returns nil if the packet is not from the other side, arrived before or does
+// not follow the rules.
+func (s *Session) open(b []byte) *packet.Packet {
+	number, content, err := s.keys.Open(b)
+	if err != nil {
+		return nil
 	}
-	_, err := s.conn.WriteToUDPAddrPort(b, peer)
-	switch {
-	case err == nil:
-		s.failing.Store(false)
-	case errors.Is(err, syscall.ENOBUFS):
-		// The queue of the Mac itself is full. This is the same as getting lost on the way.
-	case !s.failing.Swap(true): // without Wi-Fi every packet fails, so only log the first one
-		log.Printf("cannot send UDP: %v", err)
+	p, err := packet.Decode(content)
+	if err != nil {
+		return nil
 	}
-	return p.Number, at
+	p.Number = number
+	return p
 }
 
 // heard notes where a packet came from. The Mac can move to another Wi-Fi in the middle of a session,
@@ -83,11 +75,20 @@ func (s *Session) heard(p *packet.Packet, from netip.AddrPort) {
 	if p.Number <= s.newest {
 		return // an older packet that arrives late must not change it back
 	}
-	s.newest = p.Number
-	if s.peer != from {
+	if s.newest == 0 {
+		log.Printf("new session (%s)", from)
+	} else if s.peer != from {
 		log.Printf("the Mac is now at %s", from)
-		s.peer = from
 	}
+	s.newest, s.peer = p.Number, from
+}
+
+// started tells if a packet has arrived that only the Mac can make. A HELLO is not enough. Somebody could
+// have recorded it and sent it again, or only know the public key of the Mac.
+func (s *Session) started() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.newest > 0
 }
 
 // newStream adds a stream with the next free number. Only tunnel-mac opens streams.
@@ -151,43 +152,6 @@ func (s *Session) handle(p *packet.Packet) {
 		select {
 		case st.in <- p:
 		default: // too much is waiting, so drop it. Without an ACK the other side sends it again
-		}
-	}
-}
-
-// bufferSize is how many bytes may wait in the system until the program reads them. Wi-Fi hands over up to
-// a few hundred packets at the same moment, and what does not fit is lost.
-const bufferSize = 4 << 20
-
-// growBuffer asks the system for bufferSize and returns what it really gives.
-func growBuffer(conn *net.UDPConn) (size int) {
-	conn.SetReadBuffer(bufferSize)
-	if raw, err := conn.SyscallConn(); err == nil {
-		raw.Control(func(fd uintptr) {
-			size, _ = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF)
-		})
-	}
-	return size
-}
-
-// receive keeps reading UDP packets and passes the ones that follow the rules to handler.
-func receive(conn *net.UDPConn, handler func(*packet.Packet, netip.AddrPort)) error {
-	if size := growBuffer(conn); size < bufferSize {
-		log.Printf("the system only gives a receive buffer of %d KB, so large files are slow. See README.md", size>>10)
-	}
-	otherVersion := false
-	buf := make([]byte, packet.MaxSize+1)
-	for {
-		n, from, err := conn.ReadFromUDPAddrPort(buf)
-		if err != nil {
-			return err
-		}
-		p, err := packet.Decode(buf[:n])
-		if err == nil {
-			handler(p, from)
-		} else if err == packet.ErrVersion && !otherVersion {
-			otherVersion = true // only log it once
-			log.Printf("%s uses packet version %d, but this is version %d. Update both programs", from, buf[0], packet.Version)
 		}
 	}
 }
