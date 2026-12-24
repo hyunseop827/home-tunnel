@@ -46,21 +46,30 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
    bin/tunnel-server register PUBLIC_KEY
    ```
 
-5. On the home server, allow a receive buffer of 4 MB. Packets wait there until `tunnel-server` reads them. If it is too small, some of them get lost and large files are slow. The first line writes the setting into a file, and the second one makes it work right away:
+5. On the home server, allow a receive buffer of 4 MB. Packets wait there until `tunnel-server` reads them. If it is too small, some of them get lost and large files are slow. The first line copies the setting, and the second one makes it work right away:
 
    ```sh
-   echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/90-tunnel-server.conf
+   sudo cp etc/sysctl.d/90-tunnel-server.conf /etc/sysctl.d/
    sudo sysctl -p /etc/sysctl.d/90-tunnel-server.conf
    ```
 
-   Linux 6.18 and newer already allow 4 MB. Debian 13 has an older version.
+   How much is allowed without this depends on the Linux version: 208 KB on Debian 13 (Linux 6.12), but 4 MB from Linux 6.18 on.
 
 6. On the home server, let systemd start `tunnel-server` now and at every boot:
 
    ```sh
-   sudo cp systemd/tunnel-server.service /etc/systemd/system/
+   sudo cp etc/systemd/system/tunnel-server.service /etc/systemd/system/
    sudo systemctl enable --now tunnel-server
    ```
+
+7. On the home server, let `ssh` accept only keys. Otherwise anybody who can reach it can keep guessing the password. First check on the client that `ssh hyunseop@192.168.0.10` does not ask for a password. If it does, run `ssh-copy-id hyunseop@192.168.0.10` there. Then copy the setting, check it for mistakes and load it:
+
+   ```sh
+   sudo cp etc/ssh/sshd_config.d/00-key-only.conf /etc/ssh/sshd_config.d/
+   sudo sshd -t && sudo systemctl reload ssh
+   ```
+
+   Keep this window open until `ssh` works in a new one. The password still works at the keyboard of the home server.
 
 ## Connect
 
@@ -81,7 +90,7 @@ ssh -p 2222 hyunseop@127.0.0.1
 Run `git pull` on both computers and build again (step 2). Both programs must have the same version. Then restart them. On the home server:
 
 ```sh
-sudo cp systemd/tunnel-server.service /etc/systemd/system/
+sudo cp etc/systemd/system/tunnel-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl restart tunnel-server
 ```
@@ -90,7 +99,7 @@ On the client, stop `tunnel-client` with `Ctrl+C` and start it again.
 
 ## Change the key
 
-To connect from another computer, do steps 1 to 4 with it as the client and restart `tunnel-server`. The new key replaces the old one.
+To connect from another computer, do steps 1 to 4 with it as the client and restart `tunnel-server`. The new key replaces the old one. Also add its `ssh` key to `~/.ssh/authorized_keys` on the home server.
 
 If somebody else gets the secret key, delete `~/.config/home-tunnel/key` on the client and do the same from step 3 on.
 

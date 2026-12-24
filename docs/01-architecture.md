@@ -61,7 +61,7 @@ internal/packet/    makes and reads packets (used by both programs)
 internal/secure/    checks who sent a packet, encrypts it (used by both programs)
 internal/tunnel/    streams, order, resending (used by both programs)
 worker/             Cloudflare Worker (from step 6)
-systemd/            starts tunnel-server at boot
+etc/                settings of the home server, in the same folders as in its /etc
 docs/               design documents
 ```
 

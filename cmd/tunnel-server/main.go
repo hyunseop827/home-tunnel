@@ -1,5 +1,5 @@
 // tunnel-server runs on the home server. It passes what arrives over UDP to sshd.
-// systemd/tunnel-server.service starts it at boot.
+// etc/systemd/system/tunnel-server.service starts it at boot.
 //
 //	tunnel-server register PUBLIC_KEY    only let the client with this key connect
 //	tunnel-server -listen 0.0.0.0:9000   wait for the client

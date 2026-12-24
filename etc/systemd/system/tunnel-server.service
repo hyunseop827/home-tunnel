@@ -1,9 +1,4 @@
 # Starts tunnel-server at boot and starts it again if it stops.
-#
-# Register it once on the home server:
-#
-#   sudo cp systemd/tunnel-server.service /etc/systemd/system/
-#   sudo systemctl enable --now tunnel-server
 
 [Unit]
 Description=SSH tunnel, home server side

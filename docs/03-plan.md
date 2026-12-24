@@ -23,19 +23,12 @@ Status: draft (2026-12-22)
 - [x] Get an SSH key (uses the existing one)
 - [x] Register the key on the home server: `ssh-copy-id hyunseop@192.168.0.10`
 - [x] Check that it connects without a password: `ssh hyunseop@192.168.0.10`
-- [ ] Turn off password login once the key works (see below)
+- [ ] Turn off password login once the key works (step 7 in the [README](../README.md))
 - [x] Check the CPU of the home server: `x86_64`
 - [ ] Set a fixed IP for the home server in the router: `192.168.0.10`
 - [x] Keep the laptop on when the lid is closed (see below)
 - [ ] Check the NAT at home: ask two STUN servers from the same UDP socket and compare the ports. If they differ, a direct connection is hard, so build the relay of step 7 earlier
 - [ ] (Recommended) Install Tailscale on the home server for emergencies
-
-Keep one connection open while turning off password login. If something goes wrong, undo it there.
-
-```
-echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-key-only.conf
-sudo sshd -t && sudo systemctl reload ssh
-```
 
 The lid setting takes effect after a reboot.
 

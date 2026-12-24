@@ -72,7 +72,7 @@ After a restart `tunnel-server` has lost the keys of the session. It cannot encr
 
 ## Fewer rights for tunnel-server
 
-If there is a mistake in `tunnel-server`, it should not be able to do much. With settings in the [service file](../systemd/tunnel-server.service), systemd takes away what it does not need: the other files in the home folder, writing files, seeing other programs, using devices, getting more rights and using too much memory.
+If there is a mistake in `tunnel-server`, it should not be able to do much. With settings in the [service file](../etc/systemd/system/tunnel-server.service), systemd takes away what it does not need: the other files in the home folder, writing files, seeing other programs, using devices, getting more rights and using too much memory.
 
 ## Decisions
 
