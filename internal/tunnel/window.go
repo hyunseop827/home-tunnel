@@ -69,7 +69,7 @@ func (w *window) look(now time.Time) {
 	w.arrived, w.lost = w.arrived/2, w.lost/2 // what was seen before still counts a little
 }
 
-// heard is called for every ACK. After a silence the Mac may be in another Wi-Fi, so start again.
+// heard is called for every ACK. After a silence the client may be in another Wi-Fi, so start again.
 // It returns what is needed to find lost pieces: overtaken and lowest.
 func (w *window) heard(now time.Time) (overtaken uint64, lowest time.Duration) {
 	w.mu.Lock()

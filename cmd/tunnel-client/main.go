@@ -1,7 +1,8 @@
-// tunnel-mac runs on the Mac. When ssh connects, it sends the data to tunnel-server over UDP.
+// tunnel-client runs on the computer that connects to the home server. It works on macOS and Linux. When ssh
+// connects, it sends the data to tunnel-server over UDP.
 //
-//	tunnel-mac keygen                      make the keys of this Mac (only once)
-//	tunnel-mac -server 192.168.0.10:9000   wait for ssh
+//	tunnel-client keygen                      make the keys of this computer (only once)
+//	tunnel-client -server 192.168.0.10:9000   wait for ssh
 package main
 
 import (
@@ -18,9 +19,9 @@ import (
 )
 
 func main() {
-	port := flag.Int("port", 2222, "port on the Mac that ssh connects to")
+	port := flag.Int("port", 2222, "port on this computer that ssh connects to")
 	server := flag.String("server", "127.0.0.1:9000", "UDP address of tunnel-server")
-	folder := flag.String("keys", secure.Folder(), "folder with the keys of this Mac")
+	folder := flag.String("keys", secure.Folder(), "folder with the keys of this computer")
 	flag.Parse()
 
 	switch flag.Arg(0) {
@@ -58,7 +59,8 @@ func main() {
 	log.Fatal(client.Serve(ln))
 }
 
-// keygen makes the keys of this Mac, if there are none yet. Then it shows what to do with the public one.
+// keygen makes the keys of this computer, if there are none yet. Then it shows what to do with the public
+// one.
 func keygen(folder string) {
 	public, made, err := secure.MakeKeys(folder)
 	if err != nil {

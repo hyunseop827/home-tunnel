@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	Version    = 3    // raise this when the rules change
+	Version    = 4    // raise this when the rules change
 	HeaderSize = 18   // version 1 + kind 1 + session number 8 + packet number 8
 	MaxData    = 1150 // largest piece of data
 	MaxSize    = 1200 // largest UDP packet
@@ -22,7 +22,7 @@ const (
 type Kind byte
 
 const (
-	Hello     Kind = 1 // the Mac asks for a session
+	Hello     Kind = 1 // the client asks for a session
 	HelloOK   Kind = 2 // the answer to it
 	Encrypted Kind = 3 // a Packet
 )

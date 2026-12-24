@@ -1,19 +1,21 @@
 # Architecture
 
-A program that connects the Mac to the home server with SSH from anywhere. File transfer, remote coding and running agents all happen on top of that connection.
+A program that connects a client to the home server with SSH from anywhere. File transfer, remote coding and running agents all happen on top of that connection.
+
+The client is the computer that connects. For now it is a Mac, and later it may be a computer with Linux.
 
 Status: draft (2026-12-22)
 
 ## How data flows
 
 ```
-ssh ──TCP── tunnel-mac ══UDP══ tunnel-server ──TCP── sshd
-     (on the Mac)     (internet)    (on the home server)
+ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── sshd
+     (on the client)     (internet)    (on the home server)
 ```
 
-1. `ssh` connects to `127.0.0.1:2222` on the Mac, where `tunnel-mac` is waiting.
-2. `tunnel-mac` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
-3. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-mac` sends missing pieces again.
+1. `ssh` connects to `127.0.0.1:2222` on the client, where `tunnel-client` is waiting.
+2. `tunnel-client` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
+3. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-client` sends missing pieces again.
 4. `tunnel-server` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.
 5. The answer takes the same way back.
 
@@ -21,7 +23,7 @@ ssh ──TCP── tunnel-mac ══UDP══ tunnel-server ──TCP── ssh
 
 | Program | Runs on | What it does |
 |---|---|---|
-| `tunnel-mac` | Mac | Takes local TCP and sends it over UDP |
+| `tunnel-client` | Client | Takes local TCP and sends it over UDP |
 | `tunnel-server` | Home server (always on) | Takes UDP and passes it to `sshd` |
 | Worker | Cloudflare | Tells each side the address of the other. Relays the data if there is no direct way |
 
@@ -53,7 +55,7 @@ With a cable the IP may change. Then set `192.168.0.10` for the LAN port in the 
 ## Folders
 
 ```
-cmd/tunnel-mac/     program for the Mac
+cmd/tunnel-client/  program for the client
 cmd/tunnel-server/  program for the home server
 internal/packet/    makes and reads packets (used by both programs)
 internal/secure/    checks who sent a packet, encrypts it (used by both programs)
@@ -63,14 +65,14 @@ systemd/            starts tunnel-server at boot
 docs/               design documents
 ```
 
-The code is written on the Mac and pushed to GitHub. Each computer builds only its own program: `tunnel-mac` on the Mac, `tunnel-server` on the home server.
+Both computers have the same code, but each one builds only its own program: `tunnel-client` on the client, `tunnel-server` on the home server.
 
 ## Decisions
 
 | Decision | Reason |
 |---|---|
 | A local proxy, not TUN | It needs no virtual network card and no root, and it is a way to learn about resending |
-| Go | One file to run, and the Mac can build programs for Linux |
+| Go | One file to run, and the same code works on macOS and Linux |
 | Direct by default, relay as a backup | The goal is to use the relay as little as possible |
 | Where to connect is only set in `tunnel-server` | If a packet could choose the address, the whole home network would be open |
 

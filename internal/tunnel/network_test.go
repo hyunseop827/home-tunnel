@@ -54,7 +54,7 @@ func (n *fakeNetwork) after(d time.Duration, do func()) {
 // side is one side of a stream. It uses toSend and got instead of TCP.
 type side struct {
 	net    *fakeNetwork
-	index  int // 0 is the Mac and 1 is the home server
+	index  int // 0 is the client and 1 is the home server
 	other  *side
 	out    *sender
 	in     *receiver

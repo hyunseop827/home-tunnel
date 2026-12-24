@@ -1,15 +1,15 @@
 # Packet rules
 
-This is what `tunnel-mac` and `tunnel-server` agree on when they talk over UDP. Both programs must follow it exactly.
+This is what `tunnel-client` and `tunnel-server` agree on when they talk over UDP. Both programs must follow it exactly.
 
-Status: draft (2026-12-23), version 3. A program ignores packets with another version, so update both programs together.
+Status: draft (2026-12-24), version 4. A program ignores packets with another version, so update both programs together.
 
 ## An example first
 
 `ssh` sends three pieces, and piece 1 gets lost.
 
 ```
-tunnel-mac                             tunnel-server
+tunnel-client                          tunnel-server
   OPEN  stream 1, seq 0  ─────────▶   connects to sshd
   DATA  stream 1, seq 1  ───✕         (lost)
   DATA  stream 1, seq 2  ─────────▶   1 is missing, so 2 is only kept
@@ -34,9 +34,9 @@ All numbers are written with the largest digits first (big-endian).
 
 | Position | Size | Content |
 |---|---|---|
-| 0 | 1 | Version (3 for now) |
+| 0 | 1 | Version (4 for now) |
 | 1 | 1 | Kind |
-| 2 | 8 | Session number. `tunnel-mac` picks a new one at random for every session |
+| 2 | 8 | Session number. `tunnel-client` picks a new one at random for every session |
 | 10 | 8 | Packet number. 0 in HELLO and HELLO_OK |
 
 The header is not encrypted, but nobody can change it. What follows depends on the kind:
@@ -57,7 +57,7 @@ A UDP packet is **never larger than 1,200 bytes**, and one piece of data has at 
 |---|---|---|---|
 | 1 | PING | value 8 | Are you there? |
 | 2 | PONG | the same value 8 | Answer to PING |
-| 3 | BYE | none | `tunnel-mac` stops, so end the session |
+| 3 | BYE | none | `tunnel-client` stops, so end the session |
 | 10 | OPEN | stream 4, seq 4 | New stream. seq is always 0 |
 | 11 | DATA | stream 4, seq 4, data | A piece of data |
 | 12 | FIN | stream 4, seq 4 | No more data in this direction |
@@ -69,13 +69,13 @@ In an ACK, "newest" is the highest packet number that has arrived in this stream
 
 ## Sessions
 
-1. `tunnel-mac` sends HELLO every 0.5 seconds until it gets HELLO_OK. Then it sends a PING, and the session starts when this arrives. If it does not arrive for 10 seconds, `tunnel-server` forgets the session.
-2. `tunnel-server` tells sessions apart by their number. If the IP or port of the Mac changes, it is still the same session. `tunnel-server` always answers to the address that the packet with the highest packet number came from.
-3. `tunnel-mac` sends PING every 25 seconds, before it opens a stream, and when an ACK does not come. Without a PONG it sends the PING again every 0.5 seconds. This keeps the way through the router open, and it shows that `tunnel-server` is there and still knows the session.
-4. After a restart `tunnel-server` does not know the old sessions, and it ignores their packets. So if there is no PONG for a second, `tunnel-mac` also sends a HELLO. If HELLO_OK says that the old session is not known any more, `tunnel-mac` closes its connections and uses the new one. Otherwise the old one goes on.
-5. If there is no PONG for 5 seconds, `tunnel-mac` closes a new `ssh` instead of letting it wait. Streams that are already open stay open, and go on when `tunnel-server` answers again.
-6. When `tunnel-mac` is stopped, it sends BYE and `tunnel-server` ends the session. There is no answer to BYE, so it is sent three times.
-7. If nothing arrives for 24 hours, `tunnel-server` ends the session. It is this long so that SSH is still there after the lid of the Mac was closed for a night.
+1. `tunnel-client` sends HELLO every 0.5 seconds until it gets HELLO_OK. Then it sends a PING, and the session starts when this arrives. If it does not arrive for 10 seconds, `tunnel-server` forgets the session.
+2. `tunnel-server` tells sessions apart by their number. If the IP or port of the client changes, it is still the same session. `tunnel-server` always answers to the address that the packet with the highest packet number came from.
+3. `tunnel-client` sends PING every 25 seconds, before it opens a stream, and when an ACK does not come. Without a PONG it sends the PING again every 0.5 seconds. This keeps the way through the router open, and it shows that `tunnel-server` is there and still knows the session.
+4. After a restart `tunnel-server` does not know the old sessions, and it ignores their packets. So if there is no PONG for a second, `tunnel-client` also sends a HELLO. If HELLO_OK says that the old session is not known any more, `tunnel-client` closes its connections and uses the new one. Otherwise the old one goes on.
+5. If there is no PONG for 5 seconds, `tunnel-client` closes a new `ssh` instead of letting it wait. Streams that are already open stay open, and go on when `tunnel-server` answers again.
+6. When `tunnel-client` is stopped, it sends BYE and `tunnel-server` ends the session. There is no answer to BYE, so it is sent three times.
+7. If nothing arrives for 24 hours, `tunnel-server` ends the session. It is this long so that SSH is still there after the lid of the client was closed for a night.
 
 ## Rules for sending
 
@@ -105,7 +105,7 @@ The round trip time shows how long this queue is. The lowest time so far is the 
 | More than 2% of the pieces got lost | The queue was full. Make the window smaller, and only allow half of that queue instead of 15 ms |
 
 - It starts with 10 pieces, and it is always between 4 and 2,048.
-- If there was no ACK for a second, start again with 10. The Mac may be in another Wi-Fi now.
+- If there was no ACK for a second, start again with 10. The client may be in another Wi-Fi now.
 - A stream with nothing on its way may always send one piece. So typing never waits for a file. If several streams wait, they take turns.
 
 Most TCP connections do not look at the queue. They get faster until something is lost. That is why the tunnel is much faster when a few packets get lost for other reasons, and why typing stays quick. But next to a large download by somebody else, the tunnel steps back and only gets a small part.
@@ -139,5 +139,5 @@ Reasons for RESET: 1 = could not connect to `sshd`, 2 = TCP error, 3 = the strea
 - `secure_test.go`: the encryption alone. Another key, the public key alone, a changed bit or a packet that arrives twice must be refused.
 - `security_test.go`: both programs against strangers, recorded packets and fake answers. It also covers the start of a session with lost packets, and a restart of `tunnel-server` while `ssh` is open.
 - `rules_test.go`: the rules for resending, ACKs and limits, with a fake clock. Up to 40% of the packets are lost, the order is mixed up and some arrive twice, and still the same data must arrive.
-- `speed_test.go`: the window, with a fake clock and six different networks. A file must use most of the network, and typing must stay quick. It also moves the Mac to another network in the middle of a file.
-- `tunnel_test.go`: the code of both programs over real UDP. It covers a bad network, a lost RESET, an OPEN that arrives several times, a restart of `tunnel-server`, a home server that does not answer, and a Mac that sleeps, changes its address or stops.
+- `speed_test.go`: the window, with a fake clock and six different networks. A file must use most of the network, and typing must stay quick. It also moves the client to another network in the middle of a file.
+- `tunnel_test.go`: the code of both programs over real UDP. It covers a bad network, a lost RESET, an OPEN that arrives several times, a restart of `tunnel-server`, a home server that does not answer, and a client that sleeps, changes its address or stops.

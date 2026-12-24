@@ -1,7 +1,7 @@
-// Package secure makes sure that only the Mac and the home server can talk to each other. It checks who
+// Package secure makes sure that only the client and the home server can talk to each other. It checks who
 // sent a packet, and it encrypts everything after the header. The rules are in docs/04-security.md.
 //
-//	key.go     the keys of the Mac
+//	key.go     the keys of the client
 //	secure.go  starts a session and encrypts its packets
 //	seen.go    throws away packets that arrive twice
 package secure
@@ -41,7 +41,7 @@ func newHandshake(public PublicKey, secret *SecretKey, header []byte) *noise.Han
 	return state
 }
 
-// Hello is a HELLO that was not answered yet. Only tunnel-mac makes one.
+// Hello is a HELLO that was not answered yet. Only tunnel-client makes one.
 type Hello struct {
 	Session uint64 // the number of the new session
 	Packet  []byte // the whole UDP packet. It can be sent more than once
@@ -62,21 +62,21 @@ func NewHello(secret SecretKey, session, old uint64) *Hello {
 // Finish reads the HELLO_OK and returns the keys of the new session. known tells if tunnel-server still
 // knows the old session. After an error the Hello cannot be used any more.
 func (h *Hello) Finish(b []byte) (keys *Keys, known bool, err error) {
-	content, toServer, toMac, err := h.state.ReadMessage(nil, b[packet.HeaderSize:])
+	content, toServer, toClient, err := h.state.ReadMessage(nil, b[packet.HeaderSize:])
 	if err != nil {
 		return nil, false, err
 	}
 	if len(content) != 1 {
 		return nil, false, packet.ErrInvalid
 	}
-	return newKeys(h.Session, toServer, toMac), content[0] == 1, nil
+	return newKeys(h.Session, toServer, toClient), content[0] == 1, nil
 }
 
 // Answer checks the HELLO b with the header h, and makes the HELLO_OK for it. It asks known if there still is
-// the old session. Only tunnel-server uses it. The other side may only know the public key. Only the Mac can
-// calculate the keys from the HELLO_OK, so the first packet that Open accepts proves that it is the Mac.
-func Answer(mac PublicKey, h packet.Header, b []byte, known func(old uint64) bool) (helloOK []byte, keys *Keys, err error) {
-	state := newHandshake(mac, nil, b[:packet.HeaderSize])
+// the old session. Only tunnel-server uses it. The other side may only know the public key. Only the client can
+// calculate the keys from the HELLO_OK, so the first packet that Open accepts proves that it is the client.
+func Answer(client PublicKey, h packet.Header, b []byte, known func(old uint64) bool) (helloOK []byte, keys *Keys, err error) {
+	state := newHandshake(client, nil, b[:packet.HeaderSize])
 	content, _, _, err := state.ReadMessage(nil, b[packet.HeaderSize:]) // this checks the check value first
 	if err != nil {
 		return nil, nil, err
@@ -89,11 +89,11 @@ func Answer(mac PublicKey, h packet.Header, b []byte, known func(old uint64) boo
 		reply[0] = 1
 	}
 	h.Kind = packet.HelloOK
-	helloOK, toServer, toMac, err := state.WriteMessage(h.Encode(), reply)
+	helloOK, toServer, toClient, err := state.WriteMessage(h.Encode(), reply)
 	if err != nil {
 		return nil, nil, err
 	}
-	return helloOK, newKeys(h.Session, toMac, toServer), nil
+	return helloOK, newKeys(h.Session, toClient, toServer), nil
 }
 
 // Keys are the secret keys of one session, one for each direction. They are only in memory.

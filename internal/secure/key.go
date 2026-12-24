@@ -13,18 +13,18 @@ import (
 	"strings"
 )
 
-// SecretKey is only on the Mac. It never leaves it.
+// SecretKey is only on the client. It never leaves it.
 type SecretKey [32]byte
 
-// PublicKey belongs to a SecretKey. The home server has the one of the Mac. With it, tunnel-server can
+// PublicKey belongs to a SecretKey. The home server has the one of the client. With it, tunnel-server can
 // check that the other side has the secret key, but nobody can calculate the secret key from it.
 type PublicKey [32]byte
 
 // The files with the keys. This works like the files of ssh.
 const (
-	secretFile     = "key"     // on the Mac, like ~/.ssh/id_ed25519
-	publicFile     = "key.pub" // on the Mac, like ~/.ssh/id_ed25519.pub
-	registeredFile = "mac.pub" // on the home server, like ~/.ssh/authorized_keys
+	secretFile     = "key"        // on the client, like ~/.ssh/id_ed25519
+	publicFile     = "key.pub"    // on the client, like ~/.ssh/id_ed25519.pub
+	registeredFile = "client.pub" // on the home server, like ~/.ssh/authorized_keys
 )
 
 // Folder is where these files normally are.
@@ -47,16 +47,16 @@ func (p PublicKey) String() string { return base64.StdEncoding.EncodeToString(p[
 // filter is a value that everybody can calculate who knows the public key. So it does not prove who
 // somebody is. But strangers do not know it, and tunnel-server can throw their packets away quickly.
 func (p PublicKey) filter() []byte {
-	sum := sha256.Sum256(append([]byte("tunnel: public key of the Mac"), p[:]...))
+	sum := sha256.Sum256(append([]byte("tunnel: public key of the client"), p[:]...))
 	return sum[:]
 }
 
 var (
-	errNoKey         = errors.New("this Mac has no key yet. Run this first: tunnel-mac keygen")
-	errNotRegistered = errors.New("the Mac is not registered yet. Run this first: tunnel-server register PUBLIC_KEY")
+	errNoKey         = errors.New("this computer has no key yet. Run this first: tunnel-client keygen")
+	errNotRegistered = errors.New("no client is registered yet. Run this first: tunnel-server register PUBLIC_KEY")
 )
 
-// MakeKeys makes the keys of the Mac and saves them in folder. If there already is a secret key, it keeps
+// MakeKeys makes the keys of the client and saves them in folder. If there already is a secret key, it keeps
 // that one, and made is false.
 func MakeKeys(folder string) (public PublicKey, made bool, err error) {
 	secret, err := LoadSecretKey(folder)
@@ -72,12 +72,13 @@ func MakeKeys(folder string) (public PublicKey, made bool, err error) {
 	return public, made, save(folder, publicFile, public, 0o644)
 }
 
-// LoadSecretKey reads the secret key of the Mac.
+// LoadSecretKey reads the secret key of the client.
 func LoadSecretKey(folder string) (SecretKey, error) {
 	return load(folder, secretFile, 0o600, errNoKey)
 }
 
-// Register saves the public key of the Mac on the home server. There is only one, so it replaces the last one.
+// Register saves the public key of the client on the home server. There is only one, so it replaces the last
+// one.
 func Register(folder, public string) error {
 	key, err := parse(public)
 	if err != nil {
@@ -86,7 +87,7 @@ func Register(folder, public string) error {
 	return save(folder, registeredFile, key, 0o644)
 }
 
-// LoadPublicKey reads the public key of the Mac on the home server.
+// LoadPublicKey reads the public key of the client on the home server.
 func LoadPublicKey(folder string) (PublicKey, error) {
 	return load(folder, registeredFile, 0o644, errNotRegistered)
 }

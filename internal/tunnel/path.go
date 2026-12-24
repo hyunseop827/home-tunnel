@@ -27,7 +27,7 @@ func (p *path) send(b []byte, to netip.AddrPort) (at time.Time) {
 	case err == nil:
 		p.failing.Store(false)
 	case errors.Is(err, syscall.ENOBUFS):
-		// The queue of the Mac itself is full. This is the same as getting lost on the way.
+		// The queue of this computer is full. This is the same as getting lost on the way.
 	case !p.failing.Swap(true): // without Wi-Fi every packet fails, so only log the first one
 		log.Printf("cannot send UDP: %v", err)
 	}

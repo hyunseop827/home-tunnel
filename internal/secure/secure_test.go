@@ -19,12 +19,12 @@ func newKey() (key SecretKey) {
 }
 
 // answer does what tunnel-server does with a HELLO when there is no old session.
-func answer(mac PublicKey, b []byte) (helloOK []byte, server *Keys, err error) {
+func answer(client PublicKey, b []byte) (helloOK []byte, server *Keys, err error) {
 	h, err := packet.DecodeHeader(b)
 	if err != nil {
 		return nil, nil, err
 	}
-	return Answer(mac, h, b, func(uint64) bool { return false })
+	return Answer(client, h, b, func(uint64) bool { return false })
 }
 
 // greet makes a HELLO and the answer to it.
@@ -38,13 +38,13 @@ func greet(t testing.TB, key SecretKey) (hello *Hello, helloOK []byte, server *K
 }
 
 // start makes a session and returns the keys of both sides.
-func start(t testing.TB) (mac, server *Keys) {
+func start(t testing.TB) (client, server *Keys) {
 	hello, helloOK, server := greet(t, newKey())
-	mac, _, err := hello.Finish(helloOK)
+	client, _, err := hello.Finish(helloOK)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mac, server
+	return client, server
 }
 
 // open does what both programs do with the packets of a session.
@@ -59,9 +59,9 @@ func open(keys *Keys, b []byte) (number uint64, content []byte, err error) {
 
 // What one side encrypts, the other side must be able to read. This goes for both directions.
 func TestSession(t *testing.T) {
-	mac, server := start(t)
+	client, server := start(t)
 	for i := range uint64(3) {
-		for _, side := range []struct{ from, to *Keys }{{mac, server}, {server, mac}} {
+		for _, side := range []struct{ from, to *Keys }{{client, server}, {server, client}} {
 			sent, b := side.from.Seal([]byte("ls"))
 			number, content, err := open(side.to, b)
 			if err != nil || string(content) != "ls" || number != sent || number != i+1 {
@@ -100,7 +100,7 @@ func TestOldSession(t *testing.T) {
 	}
 }
 
-// Another key does not get an answer. And somebody who does not know the public key of the Mac cannot
+// Another key does not get an answer. And somebody who does not know the public key of the client cannot
 // pretend to be the home server.
 func TestOtherKey(t *testing.T) {
 	hello := NewHello(newKey(), 7, 0)
@@ -111,7 +111,7 @@ func TestOtherKey(t *testing.T) {
 	// The wrong server can only answer a HELLO that it has made itself.
 	_, fake, _ := greet(t, newKey())
 	if _, _, err := hello.Finish(fake); err == nil {
-		t.Error("tunnel-mac accepted a HELLO_OK that was made with another key")
+		t.Error("tunnel-client accepted a HELLO_OK that was made with another key")
 	}
 	if bytes.Equal(newKey().Public().filter(), newKey().Public().filter()) {
 		t.Error("strangers can calculate the filter without the public key")
@@ -121,19 +121,19 @@ func TestOtherKey(t *testing.T) {
 // The public key alone is not enough. Somebody who knows it gets an answer, but cannot calculate the keys
 // of the session from it.
 func TestOnlyPublicKey(t *testing.T) {
-	mac, other := newKey(), newKey()
+	client, other := newKey(), newKey()
 	header := packet.Header{Kind: packet.Hello, Session: 7}.Encode()
-	state := newHandshake(mac.Public(), &other, header)
+	state := newHandshake(client.Public(), &other, header)
 	hello, _, _, err := state.WriteMessage(header, make([]byte, 8))
 	if err != nil {
 		t.Fatal(err)
 	}
-	helloOK, _, err := answer(mac.Public(), hello)
+	helloOK, _, err := answer(client.Public(), hello)
 	if err != nil {
 		t.Fatalf("there was no answer, so this test shows nothing: %v", err)
 	}
 	if _, _, err := (&Hello{Session: 7, state: state}).Finish(helloOK); err == nil {
-		t.Error("calculated the keys of the session without the secret key of the Mac")
+		t.Error("calculated the keys of the session without the secret key of the client")
 	}
 }
 
@@ -164,8 +164,8 @@ func TestChanged(t *testing.T) {
 		}
 	})
 
-	mac, server := start(t)
-	_, b := mac.Seal([]byte("ls"))
+	client, server := start(t)
+	_, b := client.Seal([]byte("ls"))
 	changed(b, func(b []byte) {
 		if _, _, err := open(server, b); err == nil {
 			t.Errorf("accepted a changed packet: %x", b)
@@ -187,7 +187,7 @@ func TestChangedAnswer(t *testing.T) {
 		hello, helloOK, _ := greet(t, key)
 		b := flip(helloOK, bit)
 		if h, err := packet.DecodeHeader(b); err != nil || h.Kind != packet.HelloOK || h.Session != hello.Session {
-			continue // tunnel-mac looks at the header first
+			continue // tunnel-client looks at the header first
 		}
 		if _, _, err := hello.Finish(b); err == nil {
 			t.Errorf("accepted a HELLO_OK with bit %d changed", bit)
@@ -198,9 +198,9 @@ func TestChangedAnswer(t *testing.T) {
 // A packet that arrives twice must be refused the second time. The same goes for a packet that is sent
 // back to where it came from.
 func TestTwice(t *testing.T) {
-	mac, server := start(t)
-	_, first := mac.Seal([]byte("1"))
-	_, second := mac.Seal([]byte("2"))
+	client, server := start(t)
+	_, first := client.Seal([]byte("1"))
+	_, second := client.Seal([]byte("2"))
 	for _, b := range [][]byte{second, first} { // the wrong order is fine
 		if _, _, err := open(server, b); err != nil {
 			t.Error(err)
@@ -210,8 +210,8 @@ func TestTwice(t *testing.T) {
 		if _, _, err := open(server, b); err == nil {
 			t.Error("accepted a packet twice")
 		}
-		if _, _, err := open(mac, b); err == nil {
-			t.Error("tunnel-mac accepted its own packet")
+		if _, _, err := open(client, b); err == nil {
+			t.Error("tunnel-client accepted its own packet")
 		}
 	}
 }
@@ -220,11 +220,11 @@ func TestTwice(t *testing.T) {
 func TestRecordedHello(t *testing.T) {
 	key := newKey()
 	hello, helloOK, _ := greet(t, key)
-	mac, _, err := hello.Finish(helloOK)
+	client, _, err := hello.Finish(helloOK)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, recorded := mac.Seal([]byte("ls"))
+	_, recorded := client.Seal([]byte("ls"))
 
 	_, again, err := answer(key.Public(), hello.Packet)
 	if err != nil {
@@ -267,10 +267,10 @@ func TestSeen(t *testing.T) {
 	t.Logf("%d accepted, %d of the last %d are noted, highest %d", accepted, count, memory, highest)
 }
 
-// keygen on the Mac and register on the home server must fit together.
+// keygen on the client and register on the home server must fit together.
 func TestKeyFiles(t *testing.T) {
-	mac, server := filepath.Join(t.TempDir(), "new", "mac"), filepath.Join(t.TempDir(), "new", "server")
-	if _, err := LoadSecretKey(mac); err == nil {
+	client, server := filepath.Join(t.TempDir(), "new", "client"), filepath.Join(t.TempDir(), "new", "server")
+	if _, err := LoadSecretKey(client); err == nil {
 		t.Error("read a secret key before there was one")
 	} else {
 		t.Log(err)
@@ -281,14 +281,14 @@ func TestKeyFiles(t *testing.T) {
 		t.Log(err)
 	}
 
-	public, made, err := MakeKeys(mac)
+	public, made, err := MakeKeys(client)
 	if err != nil || !made {
 		t.Fatal(made, err)
 	}
-	if again, made, err := MakeKeys(mac); err != nil || made || again != public {
+	if again, made, err := MakeKeys(client); err != nil || made || again != public {
 		t.Errorf("the second time: %v, %v, %v", again, made, err)
 	}
-	text, err := os.ReadFile(filepath.Join(mac, publicFile))
+	text, err := os.ReadFile(filepath.Join(client, publicFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestKeyFiles(t *testing.T) {
 		}
 	}
 
-	secret, err := LoadSecretKey(mac)
+	secret, err := LoadSecretKey(client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestKeyFiles(t *testing.T) {
 		t.Error(err)
 	}
 	if other, _, err := MakeKeys(t.TempDir()); err != nil || other == public {
-		t.Errorf("two Macs have the same key (%v)", err)
+		t.Errorf("two computers have the same key (%v)", err)
 	}
 }
 
@@ -369,7 +369,7 @@ func TestLoad(t *testing.T) {
 // Strange data must not crash the program, and nobody can guess a packet that is accepted.
 func FuzzReceived(f *testing.F) {
 	hello, helloOK, server := greet(f, newKey())
-	mac, _, err := hello.Finish(helloOK)
+	client, _, err := hello.Finish(helloOK)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func FuzzReceived(f *testing.F) {
 	f.Add([]byte{})
 	f.Add(hello.Packet)
 	f.Add(helloOK)
-	for _, keys := range []*Keys{mac, server} {
+	for _, keys := range []*Keys{client, server} {
 		_, b := keys.Seal([]byte("ls"))
 		f.Add(b)
 	}
@@ -391,8 +391,8 @@ func FuzzReceived(f *testing.F) {
 				t.Errorf("accepted %x as a HELLO_OK", b)
 			}
 		}
-		otherMac, _ := start(t)
-		if _, _, err := open(otherMac, b); err == nil {
+		otherClient, _ := start(t)
+		if _, _, err := open(otherClient, b); err == nil {
 			t.Errorf("accepted %x as a packet", b)
 		}
 	})

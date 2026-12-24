@@ -3,15 +3,17 @@
 An SSH tunnel to my home server. It is made to work from outside the home too, without opening a port in the router.
 
 ```
-ssh ──TCP── tunnel-mac ══UDP══ tunnel-server ──TCP── sshd
-     (on the Mac)     (internet)    (on the home server)
+ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── sshd
+     (on the client)     (internet)    (on the home server)
 ```
+
+The client is the computer that connects to the home server. It can be a Mac or a computer with Linux.
 
 **Not finished.** For now it only works on the home Wi-Fi. The next steps are in the [plan](docs/03-plan.md).
 
 ## Install
 
-Only one Mac can connect. It has a secret key, and the home server only knows the public key that belongs to it. This works like `~/.ssh/authorized_keys`.
+Only one client can connect. It has a secret key, and the home server only knows the public key that belongs to it. This works like `~/.ssh/authorized_keys`.
 
 1. On the home server, build `tunnel-server`:
 
@@ -21,10 +23,10 @@ Only one Mac can connect. It has a secret key, and the home server only knows th
    go build -o bin/tunnel-server ./cmd/tunnel-server
    ```
 
-2. On the Mac, make the keys in the folder of this project. This prints the public key:
+2. On the client, make the keys in the folder of this project. This prints the public key:
 
    ```sh
-   go run ./cmd/tunnel-mac keygen
+   go run ./cmd/tunnel-client keygen
    ```
 
 3. On the home server, register the public key and start `tunnel-server` at every boot:
@@ -41,10 +43,10 @@ The two lines with `sysctl` allow a receive buffer of 4 MB. Wi-Fi hands over man
 
 ## Connect
 
-Keep this running on the Mac, in the folder of this project:
+Keep this running on the client, in the folder of this project:
 
 ```sh
-go run ./cmd/tunnel-mac -server 192.168.0.10:9000
+go run ./cmd/tunnel-client -server 192.168.0.10:9000
 ```
 
 Connect in another window:
@@ -66,9 +68,11 @@ sudo systemctl daemon-reload
 sudo systemctl restart tunnel-server
 ```
 
-Then start `tunnel-mac` again too. Both programs must have the same version.
+Then start `tunnel-client` again too. Both programs must have the same version.
 
-If somebody else gets the secret key, delete `~/.config/home-tunnel/key` on the Mac, run `keygen` again, register the new public key and restart both programs.
+If somebody else gets the secret key, delete `~/.config/home-tunnel/key` on the client, run `keygen` again, register the new public key and restart both programs.
+
+To connect from another computer, run `keygen` there and register its public key. It replaces the old one.
 
 ## Documents
 

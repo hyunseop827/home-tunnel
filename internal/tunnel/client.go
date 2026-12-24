@@ -13,7 +13,7 @@ import (
 	"tunnel/internal/secure"
 )
 
-// pingEvery is how often tunnel-mac checks the home server. Some routers forget a UDP connection that
+// pingEvery is how often tunnel-client checks the home server. Some routers forget a UDP connection that
 // is quiet for 30 seconds, so this also keeps the way open.
 var pingEvery = 25 * time.Second
 
@@ -25,7 +25,7 @@ const (
 	helloAfter = 2                      // after this many tries, also ask for a new session
 )
 
-// Client is the tunnel-mac side. It makes a session and sends TCP connections through it.
+// Client is the tunnel-client side. It makes a session and sends TCP connections through it.
 type Client struct {
 	path   *path
 	secret secure.SecretKey
@@ -40,7 +40,7 @@ type Client struct {
 }
 
 // NewClient starts to make a session with server (for example 192.168.0.10:9000). secret is the key of
-// this Mac.
+// this computer.
 func NewClient(server string, secret secure.SecretKey) (*Client, error) {
 	addr, err := net.ResolveUDPAddr("udp4", server)
 	if err != nil {
@@ -208,7 +208,7 @@ func (c *Client) Serve(ln *net.TCPListener) error {
 func (c *Client) open(tcp *net.TCPConn) {
 	session := c.reach()
 	if session == nil {
-		log.Print("no answer from the home server, closing the connection. Is tunnel-server running, is it as new as tunnel-mac, and is the key of this Mac registered there?")
+		log.Print("no answer from the home server, closing the connection. Is tunnel-server running, is it as new as tunnel-client, and is the key of this computer registered there?")
 		tcp.Close()
 		return
 	}
@@ -238,7 +238,7 @@ func (c *Client) reach() *Session {
 	return c.session
 }
 
-// Close tells the home server that tunnel-mac stops, so that it ends the connections to sshd.
+// Close tells the home server that tunnel-client stops, so that it ends the connections to sshd.
 func (c *Client) Close() {
 	c.mu.Lock()
 	session := c.session

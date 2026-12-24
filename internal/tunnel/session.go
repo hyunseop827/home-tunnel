@@ -6,7 +6,7 @@
 //	stream.go    one stream: connects TCP, sender and receiver
 //	session.go   one session and the streams in it
 //	path.go      sends and receives UDP packets
-//	client.go    the part that tunnel-mac uses
+//	client.go    the part that tunnel-client uses
 //	server.go    the part that tunnel-server uses
 package tunnel
 
@@ -20,16 +20,16 @@ import (
 	"tunnel/internal/secure"
 )
 
-// Session is one session between the Mac and the home server. It can have many TCP connections.
+// Session is one session between the client and the home server. It can have many TCP connections.
 type Session struct {
 	path   *path
 	keys   *secure.Keys
 	window *window // how much may be on its way at the same time
 
-	check func() // asks if tunnel-server still knows the session (only in tunnel-mac)
+	check func() // asks if tunnel-server still knows the session (only in tunnel-client)
 
 	hello, helloOK []byte      // how the session started (only in tunnel-server)
-	forget         *time.Timer // ends the session when the Mac was quiet for too long (only in tunnel-server)
+	forget         *time.Timer // ends the session when the client was quiet for too long (only in tunnel-server)
 
 	mu         sync.Mutex         // stops several goroutines from changing the values below at the same time
 	peer       netip.AddrPort     // where to send packets
@@ -67,7 +67,7 @@ func (s *Session) open(h packet.Header, b []byte) *packet.Packet {
 	return p
 }
 
-// heard notes where a packet came from. The Mac can move to another Wi-Fi in the middle of a session,
+// heard notes where a packet came from. The client can move to another Wi-Fi in the middle of a session,
 // so the answers always go to where its newest packet came from.
 func (s *Session) heard(p *packet.Packet, from netip.AddrPort) {
 	s.mu.Lock()
@@ -78,20 +78,20 @@ func (s *Session) heard(p *packet.Packet, from netip.AddrPort) {
 	if s.newest == 0 {
 		log.Printf("new session (%s)", from)
 	} else if s.peer != from {
-		log.Printf("the Mac is now at %s", from)
+		log.Printf("the client is now at %s", from)
 	}
 	s.newest, s.peer = p.Number, from
 }
 
-// started tells if a packet has arrived that only the Mac can make. A HELLO is not enough. Somebody could
-// have recorded it and sent it again, or only know the public key of the Mac.
+// started tells if a packet has arrived that only the client can make. A HELLO is not enough. Somebody could
+// have recorded it and sent it again, or only know the public key of the client.
 func (s *Session) started() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.newest > 0
 }
 
-// newStream adds a stream with the next free number. Only tunnel-mac opens streams.
+// newStream adds a stream with the next free number. Only tunnel-client opens streams.
 func (s *Session) newStream() *stream {
 	s.mu.Lock()
 	s.lastStream++

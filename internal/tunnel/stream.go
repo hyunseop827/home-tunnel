@@ -32,7 +32,7 @@ func (st *stream) stopped() bool {
 	}
 }
 
-// run handles one stream from start to end. opener is true on the side that opened it (tunnel-mac).
+// run handles one stream from start to end. opener is true on the side that opened it (tunnel-client).
 //
 //	TCP ─ readTCP ──▶ sender ───▶ UDP
 //	TCP ◀─ writeTCP ─ receiver ◀─ UDP

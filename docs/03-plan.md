@@ -7,11 +7,11 @@ Status: draft (2026-12-22)
 | Step | What to build | Goal |
 |---|---|---|
 | 0 | Preparation | `ssh` to the home server without a password |
-| 1 | Both programs on one Mac | `ssh` to the home server through our programs |
+| 1 | Both programs on one computer | `ssh` to the home server through our programs |
 | 2 | Numbers, ACKs, sending again | `ssh` survives when 10% of the packets are lost |
 | 3 | `tunnel-server` on the home server | `ssh` and `scp` work on the home Wi-Fi |
 | 4 | Many pieces at a time | Sending 1GB is at least half as fast as plain `scp` |
-| 5 | Encryption | Only the registered Mac can connect |
+| 5 | Encryption | Only the registered client can connect |
 | 6 | Hole punching and the Worker | Connect from a Wi-Fi outside the home |
 | 7 | Relay and automatic start | Connects even if the direct way is blocked, and runs after a reboot |
 
@@ -44,17 +44,17 @@ sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\n' | sudo tee /etc/systemd/logind.conf.d/lid.conf
 ```
 
-## Step 1: Both programs on one Mac
+## Step 1: Both programs on one computer
 
-Both programs run on the Mac. With `192.168.0.10:22` as the address that `tunnel-server` connects to, this can be tested without installing anything on the home server.
+Both programs run on the client. With `192.168.0.10:22` as the address that `tunnel-server` connects to, this can be tested without installing anything on the home server.
 
 - [x] Make and read packets, with tests
 - [x] Handle HELLO, OPEN, DATA, FIN, RESET, NO_SESSION
 - [x] Handle several streams at the same time
-- [x] `tunnel-mac` only accepts connections from `127.0.0.1`
-- [x] A real `ssh` from the Mac to the home server
+- [x] `tunnel-client` only accepts connections from `127.0.0.1`
+- [x] A real `ssh` from the client to the home server
 
-Add this to `~/.ssh/config` on the Mac to avoid typing a long command every time. After that, `ssh home` connects.
+Add this to `~/.ssh/config` on the client to avoid typing a long command every time. After that, `ssh home` connects.
 
 ```
 Host home
@@ -72,7 +72,7 @@ To learn: TCP and UDP sockets, doing several things at once in Go
 - [x] Put received pieces in order
 - [x] ACKs and sending again
 - [x] Automatic tests with lost, mixed up and doubled packets
-- [x] Run with `-drop 10` on the Mac and `ssh` to the home server
+- [x] Run with `-drop 10` on the client and `ssh` to the home server
 
 To learn: how TCP protects data
 
@@ -81,11 +81,11 @@ To learn: how TCP protects data
 How to start both programs is in the [README](../README.md).
 
 - [x] PING and PONG, end sessions that were quiet for a long time
-- [x] `tunnel-server` ends the connections when `tunnel-mac` stops
+- [x] `tunnel-server` ends the connections when `tunnel-client` stops
 - [x] A systemd service that starts `tunnel-server` as a normal account, not as root
 - [x] Start the service on the home server
 - [x] Check `ssh` and `scp`
-- [x] Close the lid of the Mac for a few minutes and check that `ssh` goes on
+- [x] Close the lid of the client for a few minutes and check that `ssh` goes on
 
 Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer. On the home Wi-Fi this was 0.2 MB/s.
 
@@ -123,7 +123,7 @@ To learn: sliding window, congestion control
 
 How it works is in the [security document](04-security.md).
 
-- [x] Make a key on the Mac and register the public one on the home server
+- [x] Make a key on the client and register the public one on the home server
 - [x] Make new keys for every session (with a Noise library)
 - [x] Block replay attacks
 - [x] Check that a key that is not registered is refused
@@ -157,7 +157,7 @@ To learn: NAT, STUN, hole punching
 - [ ] Relay through the Worker if there is no direct connection within 5 seconds
 - [ ] While relaying, try the direct way again every 30 seconds
 - [ ] Stay connected when the Wi-Fi changes
-- [ ] Start `tunnel-mac` on the Mac automatically too
-- [ ] Run Claude Code inside `tmux`, close the Mac and check on it later
+- [ ] Start `tunnel-client` automatically too
+- [ ] Run Claude Code inside `tmux`, disconnect and check on it later
 
 To learn: systemd, WebSocket

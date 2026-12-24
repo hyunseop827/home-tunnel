@@ -67,7 +67,7 @@ func TestWrongHeader(t *testing.T) {
 // The bytes must be at the positions written in the document.
 func TestLayout(t *testing.T) {
 	want := []byte{
-		3, 3, // version, kind
+		4, 3, // version, kind
 		1, 2, 3, 4, 5, 6, 7, 8, // session number
 		0, 0, 0, 0, 0, 0, 0, 9, // packet number
 	}

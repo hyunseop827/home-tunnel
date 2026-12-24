@@ -43,12 +43,12 @@ func randomBytes(size int) []byte {
 	return b
 }
 
-// With another key, tunnel-mac cannot connect. It does not even get an answer.
+// With another key, tunnel-client cannot connect. It does not even get an answer.
 func TestOtherKey(t *testing.T) {
 	var opened, answers atomic.Int32
 	server := startServer(t, "127.0.0.1:0", startTCP(t, func(c *net.TCPConn) { opened.Add(1); c.Close() }))
-	bridge := startBridge(t, server.address(), func(_ []byte, fromMac bool) []time.Duration {
-		if !fromMac {
+	bridge := startBridge(t, server.address(), func(_ []byte, fromClient bool) []time.Duration {
+		if !fromClient {
 			answers.Add(1)
 		}
 		return now
@@ -91,7 +91,7 @@ func TestStranger(t *testing.T) {
 	}
 }
 
-// Somebody records everything that the Mac sends, and sends it again from another address. During the
+// Somebody records everything that the client sends, and sends it again from another address. During the
 // session this must not change anything, and after it no connection to sshd may start.
 func TestReplay(t *testing.T) {
 	var mu sync.Mutex
@@ -99,8 +99,8 @@ func TestReplay(t *testing.T) {
 	var opened atomic.Int32
 	target := startTCP(t, func(c *net.TCPConn) { opened.Add(1); io.Copy(c, c); c.Close() })
 	server := startServer(t, "127.0.0.1:0", target)
-	bridge := startBridge(t, server.address(), func(b []byte, fromMac bool) []time.Duration {
-		if fromMac {
+	bridge := startBridge(t, server.address(), func(b []byte, fromClient bool) []time.Duration {
+		if fromClient {
 			mu.Lock()
 			recorded = append(recorded, b)
 			mu.Unlock()
@@ -114,7 +114,7 @@ func TestReplay(t *testing.T) {
 		for _, b := range recorded {
 			stranger.Write(b)
 		}
-		// The only answer is the HELLO_OK. Without the secret key of the Mac it is worth nothing.
+		// The only answer is the HELLO_OK. Without the secret key of the client it is worth nothing.
 		buf := make([]byte, packet.MaxSize)
 		stranger.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 		for {
@@ -131,10 +131,10 @@ func TestReplay(t *testing.T) {
 	addr, client := startClient(t, bridge)
 	c := dial(t, "tcp4", addr)
 	expectEcho(t, c, "first")
-	mac := server.current()[0].address()
+	address := server.current()[0].address()
 	sendAgain()
 	expectEcho(t, c, "still here")
-	if sessions := server.current(); len(sessions) != 1 || sessions[0].address() != mac {
+	if sessions := server.current(); len(sessions) != 1 || sessions[0].address() != address {
 		t.Error("the session was changed")
 	}
 
@@ -197,7 +197,7 @@ func TestLostHello(t *testing.T) {
 }
 
 // Somebody on the way answers the first HELLO before tunnel-server does. They do not have the key, so
-// tunnel-mac must not believe them, and it must still connect to the right one.
+// tunnel-client must not believe them, and it must still connect to the right one.
 func TestFakeAnswer(t *testing.T) {
 	for what, content := range map[string][]byte{
 		"zeros":     make([]byte, 49),
@@ -208,16 +208,16 @@ func TestFakeAnswer(t *testing.T) {
 			server := startServer(t, "127.0.0.1:0", startEcho(t))
 			front := listenUDP(t)
 			home := netip.MustParseAddrPort(server.address())
-			var mac netip.AddrPort
+			var client netip.AddrPort
 			var faked bool
 			go (&path{conn: front}).receive(func(h packet.Header, b []byte, from netip.AddrPort) {
 				switch {
 				case from == home:
-					front.WriteToUDPAddrPort(b, mac)
+					front.WriteToUDPAddrPort(b, client)
 				case !faked:
-					mac, faked = from, true
+					client, faked = from, true
 					fake := packet.Header{Kind: packet.HelloOK, Session: h.Session}
-					front.WriteToUDPAddrPort(append(fake.Encode(), content...), mac)
+					front.WriteToUDPAddrPort(append(fake.Encode(), content...), client)
 					front.WriteToUDPAddrPort(b, home)
 				default:
 					front.WriteToUDPAddrPort(b, home)
@@ -236,10 +236,10 @@ func TestLostPong(t *testing.T) {
 	var losing atomic.Bool
 	var hellos atomic.Int32
 	c, server, _, _ := startOpen(t, func(server string) string {
-		return startBridge(t, server, func(b []byte, fromMac bool) []time.Duration {
+		return startBridge(t, server, func(b []byte, fromClient bool) []time.Duration {
 			if packet.Kind(b[1]) == packet.HelloOK {
 				hellos.Add(1)
-			} else if losing.Load() && !fromMac {
+			} else if losing.Load() && !fromClient {
 				return nil
 			}
 			return now
@@ -247,7 +247,7 @@ func TestLostPong(t *testing.T) {
 	})
 	hellos.Store(0)
 	losing.Store(true)
-	waitFor(t, "tunnel-mac asks for a new session", func() bool { return hellos.Load() >= 2 })
+	waitFor(t, "tunnel-client asks for a new session", func() bool { return hellos.Load() >= 2 })
 	losing.Store(false)
 	expectEcho(t, c, "still here")
 	if n := server.startedCount(); n != 1 {
@@ -277,7 +277,7 @@ func TestOldPong(t *testing.T) {
 	}
 }
 
-// A packet that was sent before the Mac moved can arrive after the first one from the new place. It must
+// A packet that was sent before the client moved can arrive after the first one from the new place. It must
 // not change the address back.
 func TestLatePacket(t *testing.T) {
 	home, cafe := netip.MustParseAddrPort("10.0.0.1:1"), netip.MustParseAddrPort("10.0.0.2:2")
@@ -306,7 +306,7 @@ func TestQuickStart(t *testing.T) {
 	}
 }
 
-// When tunnel-server restarts while ssh is open, the connection is lost. tunnel-mac must notice it
+// When tunnel-server restarts while ssh is open, the connection is lost. tunnel-client must notice it
 // soon after the next letter is typed, and not leave ssh waiting.
 func TestRestartWhileOpen(t *testing.T) {
 	pingEvery = time.Hour // only typing may show it

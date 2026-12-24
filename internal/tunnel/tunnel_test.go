@@ -18,13 +18,13 @@ import (
 	"tunnel/internal/secure"
 )
 
-// testKey is the secret key of the Mac in all tests.
+// testKey is the secret key of the client in all tests.
 var testKey = secure.SecretKey{1, 2, 3}
 
 // Make the waiting times shorter so that the tests end quickly.
 func init() {
 	lingerTime = time.Second
-	startTimeout = time.Second
+	startTimeout = 1250 * time.Millisecond // tunnel-client tries every 500 ms, so this must not end at the same moment
 	askWhenQuiet = 500 * time.Millisecond
 	pingEvery = 300 * time.Millisecond
 	answerTimeout = 2 * time.Second
@@ -67,7 +67,7 @@ func startServer(t *testing.T, listen, target string) *Server {
 
 func (s *Server) address() string { return s.path.conn.LocalAddr().String() }
 
-// startClient waits for TCP like tunnel-mac does and returns its address.
+// startClient waits for TCP like tunnel-client does and returns its address.
 func startClient(t *testing.T, server string) (string, *Client) {
 	return startClientWith(t, server, testKey)
 }
@@ -112,20 +112,20 @@ var now = []time.Duration{0}
 
 // startBridge is a bridge between the two programs. For each packet it asks plan when to deliver it.
 // An empty list means that the packet is lost, and two times mean that it is delivered twice.
-func startBridge(t *testing.T, server string, plan func(b []byte, fromMac bool) []time.Duration) string {
+func startBridge(t *testing.T, server string, plan func(b []byte, fromClient bool) []time.Duration) string {
 	conn := listenUDP(t)
 	home := netip.MustParseAddrPort(server)
 	go func() {
-		var mac netip.AddrPort
+		var client netip.AddrPort
 		buf := make([]byte, 2000)
 		for {
 			n, from, err := conn.ReadFromUDPAddrPort(buf)
 			if err != nil {
 				return
 			}
-			to := mac
+			to := client
 			if from != home {
-				mac, to = from, home
+				client, to = from, home
 			}
 			b := bytes.Clone(buf[:n])
 			for _, delay := range plan(b, from != home) {
@@ -192,7 +192,7 @@ func (s *Server) current() []*Session {
 	return slices.Collect(maps.Values(s.sessions))
 }
 
-// current returns the session that tunnel-mac has now.
+// current returns the session that tunnel-client has now.
 func (c *Client) current() *Session {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -230,7 +230,7 @@ func (w *window) empty() bool {
 // have given back their room in the window.
 func expectNoStreams(t *testing.T, server *Server, client *Client) {
 	t.Helper()
-	waitFor(t, "tunnel-mac removes its streams", func() bool { return client.current().streamCount() == 0 })
+	waitFor(t, "tunnel-client removes its streams", func() bool { return client.current().streamCount() == 0 })
 	waitFor(t, "tunnel-server removes its streams", func() bool {
 		return !slices.ContainsFunc(server.current(), func(s *Session) bool { return s.streamCount() > 0 })
 	})
@@ -316,7 +316,7 @@ func TestCutFile(t *testing.T) {
 	expectNoStreams(t, server, client)
 }
 
-// Even if the message that the connection ended (RESET) gets lost, the Mac side must not stay open.
+// Even if the message that the connection ended (RESET) gets lost, the client side must not stay open.
 func TestLostReset(t *testing.T) {
 	target := startTCP(t, func(c *net.TCPConn) {
 		c.Read(make([]byte, 1))
@@ -363,14 +363,14 @@ func TestTargetDown(t *testing.T) {
 	expectClosed(t, dial(t, "tcp4", addr), "")
 }
 
-// fakeMac sends packets that are made by hand, also ones that tunnel-mac would never send.
-type fakeMac struct {
+// fakeClient sends packets that are made by hand, also ones that tunnel-client would never send.
+type fakeClient struct {
 	conn net.Conn
 	keys *secure.Keys
 }
 
-func startFakeMac(t *testing.T, server *Server) *fakeMac {
-	m := &fakeMac{conn: dial(t, "udp4", server.address())}
+func startFakeClient(t *testing.T, server *Server) *fakeClient {
+	m := &fakeClient{conn: dial(t, "udp4", server.address())}
 	hello := secure.NewHello(testKey, randomNumber(), 0)
 	m.conn.Write(hello.Packet)
 	var err error
@@ -380,13 +380,13 @@ func startFakeMac(t *testing.T, server *Server) *fakeMac {
 	return m
 }
 
-func (m *fakeMac) send(p packet.Packet) {
+func (m *fakeClient) send(p packet.Packet) {
 	_, b := m.keys.Seal(p.Encode())
 	m.conn.Write(b)
 }
 
 // read returns the next packet from tunnel-server. If nothing arrives in time, it is only an empty header.
-func (m *fakeMac) read(wait time.Duration) []byte {
+func (m *fakeClient) read(wait time.Duration) []byte {
 	m.conn.SetReadDeadline(time.Now().Add(wait))
 	buf := make([]byte, packet.MaxSize)
 	n, _ := m.conn.Read(buf)
@@ -399,13 +399,13 @@ func TestOpenOnce(t *testing.T) {
 	var opened atomic.Int32
 	target := startTCP(t, func(c *net.TCPConn) { opened.Add(1); io.Copy(io.Discard, c); c.Close() })
 	server := startServer(t, "127.0.0.1:0", target)
-	mac := startFakeMac(t, server)
+	client := startFakeClient(t, server)
 	ask := func(p packet.Packet, want packet.Type) {
 		t.Helper()
-		mac.send(p)
-		b := mac.read(2 * time.Second)
+		client.send(p)
+		b := client.read(2 * time.Second)
 		h, _ := packet.DecodeHeader(b)
-		content, err := mac.keys.Open(h, b)
+		content, err := client.keys.Open(h, b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -416,7 +416,7 @@ func TestOpenOnce(t *testing.T) {
 
 	ask(packet.Packet{Type: packet.Open, Stream: 1}, packet.Ack)
 	ask(packet.Packet{Type: packet.Open, Stream: 1}, packet.Ack)
-	mac.send(packet.Packet{Type: packet.Reset, Stream: 1})
+	client.send(packet.Packet{Type: packet.Reset, Stream: 1})
 	waitFor(t, "tunnel-server ends the stream", func() bool { return server.current()[0].streamCount() == 0 })
 	ask(packet.Packet{Type: packet.Open, Stream: 1}, packet.Reset)
 	time.Sleep(100 * time.Millisecond)
@@ -425,7 +425,7 @@ func TestOpenOnce(t *testing.T) {
 	}
 }
 
-// When tunnel-server restarts, tunnel-mac must connect again by itself. Even the first ssh must work.
+// When tunnel-server restarts, tunnel-client must connect again by itself. Even the first ssh must work.
 func TestServerRestart(t *testing.T) {
 	target := startEcho(t)
 	first := startServer(t, "127.0.0.1:0", target)
@@ -454,7 +454,7 @@ func TestServerOff(t *testing.T) {
 }
 
 // startOpen connects through the tunnel and returns the connection, after it has worked once.
-// ended is closed when the connection to "sshd" on the other side has ended. If way is not nil, tunnel-mac
+// ended is closed when the connection to "sshd" on the other side has ended. If way is not nil, tunnel-client
 // does not send to the server itself, but to the address that way returns.
 func startOpen(t *testing.T, way func(server string) string) (c net.Conn, s *Server, m *Client, ended chan struct{}) {
 	ended = make(chan struct{})
@@ -490,15 +490,15 @@ func expectEnded(t *testing.T, ended chan struct{}, within time.Duration) {
 	}
 }
 
-// When tunnel-mac is stopped, tunnel-server must end its connections to sshd right away.
-func TestStopMac(t *testing.T) {
+// When tunnel-client is stopped, tunnel-server must end its connections to sshd right away.
+func TestStopClient(t *testing.T) {
 	_, server, client, ended := startOpen(t, nil)
 	client.Close()
 	expectEnded(t, ended, time.Second)
 	waitFor(t, "tunnel-server forgets the session", func() bool { return len(server.current()) == 0 })
 }
 
-// If the Mac is gone without a word, tunnel-server must end the session after a while. If it is only
+// If the client is gone without a word, tunnel-server must end the session after a while. If it is only
 // quiet for a shorter time, like with the lid closed, the same connection must go on.
 func TestSleep(t *testing.T) {
 	var asleep atomic.Bool
@@ -515,7 +515,7 @@ func TestSleep(t *testing.T) {
 	time.Sleep(forgetAfter / 2)
 	asleep.Store(false)
 	expectEcho(t, c, "good morning")
-	time.Sleep(forgetAfter * 2 / 3) // by now the session is older than forgetAfter, but the Mac is awake
+	time.Sleep(forgetAfter * 2 / 3) // by now the session is older than forgetAfter, but the client is awake
 	expectEcho(t, c, "still here")
 
 	asleep.Store(true)
@@ -523,17 +523,17 @@ func TestSleep(t *testing.T) {
 	waitFor(t, "tunnel-server forgets the session", func() bool { return len(server.current()) == 0 })
 }
 
-// When the Mac moves to another Wi-Fi, its address changes. The same connection must go on.
+// When the client moves to another Wi-Fi, its address changes. The same connection must go on.
 func TestNewAddress(t *testing.T) {
-	// tunnel-mac sends to front. From there it goes to tunnel-server, first from before and later from after.
+	// tunnel-client sends to front. From there it goes to tunnel-server, first from before and later from after.
 	front, before, after := listenUDP(t), listenUDP(t), listenUDP(t)
 	var moved atomic.Bool
-	var mac atomic.Pointer[netip.AddrPort]
+	var client atomic.Pointer[netip.AddrPort]
 
 	c, _, _, _ := startOpen(t, func(server string) string {
 		home := netip.MustParseAddrPort(server)
 		go (&path{conn: front}).receive(func(_ packet.Header, b []byte, from netip.AddrPort) {
-			mac.Store(&from)
+			client.Store(&from)
 			if moved.Load() {
 				after.WriteToUDPAddrPort(b, home)
 			} else {
@@ -542,11 +542,11 @@ func TestNewAddress(t *testing.T) {
 		})
 		go (&path{conn: before}).receive(func(_ packet.Header, b []byte, _ netip.AddrPort) {
 			if !moved.Load() { // later nobody is at the old address any more
-				front.WriteToUDPAddrPort(b, *mac.Load())
+				front.WriteToUDPAddrPort(b, *client.Load())
 			}
 		})
 		go (&path{conn: after}).receive(func(_ packet.Header, b []byte, _ netip.AddrPort) {
-			front.WriteToUDPAddrPort(b, *mac.Load())
+			front.WriteToUDPAddrPort(b, *client.Load())
 		})
 		return front.LocalAddr().String()
 	})

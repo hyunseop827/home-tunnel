@@ -73,7 +73,7 @@ func typeLetters(n *fakeNetwork) *[]time.Duration {
 	return &times
 }
 
-// The Mac is closed at home and opened in a cafe, or the way gets longer in the middle of a file. The
+// The client is closed at home and opened in a cafe, or the way gets longer in the middle of a file. The
 // window must find the right size again.
 func TestOtherNetwork(t *testing.T) {
 	const ms = time.Millisecond
