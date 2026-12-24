@@ -52,8 +52,8 @@ func (p PublicKey) filter() []byte {
 }
 
 var (
-	errNoKey         = errors.New("this computer has no key yet. Run this first: tunnel-client keygen")
-	errNotRegistered = errors.New("no client is registered yet. Run this first: tunnel-server register PUBLIC_KEY")
+	errNoKey         = errors.New("this computer has no key yet. Run this first: tunnel-client -k")
+	errNotRegistered = errors.New("no client is registered yet. Run this first: tunnel-server -r PUBLIC_KEY")
 )
 
 // MakeKeys makes the keys of the client and saves them in folder. If there already is a secret key, it keeps

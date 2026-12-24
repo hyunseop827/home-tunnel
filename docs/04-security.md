@@ -31,7 +31,7 @@ This works like `~/.ssh/authorized_keys`. The client has a secret key and a publ
 | `key.pub` | Client | The public key that belongs to it |
 | `client.pub` | Home server | The public key of the client. There is only one |
 
-- `tunnel-client keygen` makes the keys. `tunnel-server register` saves the public one on the home server. Do this at home, because whoever can register a key can connect.
+- `tunnel-client -k` makes the keys. `tunnel-server -r` saves the public one on the home server. Do this at home, because whoever can register a key can connect.
 - The public key is no secret, but do not publish it. Somebody who knows it still cannot connect, but gets an answer and can keep the CPU busy.
 - Like `ssh`, the programs do not start if other accounts can read the secret key or change the registered one.
 - If the client gets lost, delete `client.pub` on the home server and restart `tunnel-server`. Also remove the key of the client from `~/.ssh/authorized_keys`.
@@ -89,5 +89,5 @@ If there is a mistake in `tunnel-server`, it should not be able to do much. With
 ## How to check it
 
 - `go test ./...` tries another key, the public key alone, changed bits, packets that arrive twice, fake answers, random bytes and a restart of `tunnel-server`.
-- By hand: make other keys with `tunnel-client -keys FOLDER keygen` and start `tunnel-client -keys FOLDER`. It must get no answer, and the log of `tunnel-server` must say that its key is not registered.
+- By hand: make other keys with `tunnel-client --keys FOLDER -k` and start `tunnel-client --keys FOLDER`. It must get no answer, and the log of `tunnel-server` must say that its key is not registered.
 - `systemd-analyze security tunnel-server` shows what the service may still do.

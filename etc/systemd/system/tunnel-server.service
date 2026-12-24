@@ -8,7 +8,7 @@ After=network.target
 # It only passes data to sshd, so it does not need root.
 User=hyunseop
 # 0.0.0.0 means every network of this laptop, so it still works when the IP changes.
-ExecStart=/home/hyunseop/developer/home-tunnel/bin/tunnel-server -listen 0.0.0.0:9000
+ExecStart=/home/hyunseop/developer/home-tunnel/bin/tunnel-server --listen 0.0.0.0:9000
 Restart=always
 RestartSec=3
 

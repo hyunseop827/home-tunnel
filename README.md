@@ -37,13 +37,13 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
 3. Make the keys on the client. This prints the public key:
 
    ```sh
-   bin/tunnel-client keygen
+   bin/tunnel-client -k
    ```
 
 4. Register the public key on the home server:
 
    ```sh
-   bin/tunnel-server register PUBLIC_KEY
+   bin/tunnel-server -r PUBLIC_KEY
    ```
 
 5. On the home server, allow a receive buffer of 4 MB. Packets wait there until `tunnel-server` reads them. If it is too small, some of them get lost and large files are slow. The first line copies the setting, and the second one makes it work right away:
@@ -75,17 +75,16 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
 
 On the client:
 
-```sh
-bin/tunnel-client
-```
+| Command | What it does |
+|---|---|
+| `bin/tunnel-client` | Logs in to the home server. `exit` ends it |
+| `bin/tunnel-client -p FILE` | Sends a file to the home folder of the home server |
+| `bin/tunnel-client -g FILE` | Gets a file from there and saves it in `~/Downloads` |
+| `bin/tunnel-client -l` | Shows the list of all options |
 
-This opens the tunnel and logs in to the home server with `ssh`. `exit` ends both. If the home server is not at `192.168.0.10:9000`, add `-server ADDRESS:PORT`.
+FILE can also be a folder. To use another folder, add it at the end: `-p notes.txt developer`. Names on the home server start in the home folder, so write `developer`, not `~/developer`. A file with the same name is replaced.
 
-As long as this window is open, `scp` can use the tunnel too:
-
-```sh
-scp -P 2222 FILE hyunseop@127.0.0.1:
-```
+If the home server is not at `192.168.0.10:9000`, add `--server ADDRESS:PORT`.
 
 ## Update
 

@@ -1,8 +1,5 @@
 // tunnel-client runs on the computer that connects to the home server. It works on macOS and Linux. It opens
-// the tunnel and starts ssh, and sends the data of ssh to tunnel-server over UDP.
-//
-//	tunnel-client keygen   make the keys of this computer (only once)
-//	tunnel-client          log in to the home server
+// the tunnel and starts ssh or scp, and sends their data to tunnel-server over UDP.
 package main
 
 import (
@@ -14,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -21,22 +19,75 @@ import (
 	"tunnel/internal/tunnel"
 )
 
+const help = `Usage: tunnel-client [OPTION]
+
+Without an option it logs in to the home server. "exit" ends it.
+
+  -p, --put FILE [FOLDER]   send a file to the home server (to the home folder)
+  -g, --get FILE [FOLDER]   get a file from the home server (to ~/Downloads)
+  -k, --keygen              make the keys of this computer (only once)
+  -l, --list, -h, --help    show this list
+
+FILE can also be a folder. With FOLDER, the files go there.
+
+  --server ADDRESS:PORT     address of tunnel-server (192.168.0.10:9000)
+  --keys FOLDER             folder with the keys (~/.config/home-tunnel)
+`
+
+// homeServer is the home server for ssh and scp. They connect to this program, and the tunnel does the rest.
+const homeServer = "hyunseop@127.0.0.1"
+
 func main() {
 	log.SetFlags(0) // no date in front of the messages
-	server := flag.String("server", "192.168.0.10:9000", "UDP address of tunnel-server")
-	folder := flag.String("keys", secure.Folder(), "folder with the keys of this computer")
+	server := flag.String("server", "192.168.0.10:9000", "")
+	keys := flag.String("keys", secure.Folder(), "")
+	var put, get string
+	var keygen, list bool
+	flag.StringVar(&put, "p", "", "")
+	flag.StringVar(&put, "put", "", "")
+	flag.StringVar(&get, "g", "", "")
+	flag.StringVar(&get, "get", "", "")
+	flag.BoolVar(&keygen, "k", false, "")
+	flag.BoolVar(&keygen, "keygen", false, "")
+	flag.BoolVar(&list, "l", false, "")
+	flag.BoolVar(&list, "list", false, "")
+	flag.Usage = func() { fmt.Print(help) }
 	flag.Parse()
 
-	switch flag.Arg(0) {
-	case "":
-	case "keygen":
-		keygen(*folder)
+	folder := "." // the home folder of the home server
+	if get != "" {
+		home, _ := os.UserHomeDir()
+		folder = filepath.Join(home, "Downloads")
+	}
+	if flag.NArg() > 0 {
+		folder = flag.Arg(0)
+	}
+	folder += "/" // so that scp does not make a file with this name if there is no such folder
+
+	command := []string{"ssh", homeServer}
+	switch {
+	case list:
+		flag.Usage()
 		return
-	default:
-		log.Fatalf("unknown command: %s", flag.Arg(0))
+	case flag.NArg() > 1:
+		log.Fatal("too many names. Only one file or folder at a time (see tunnel-client -l)")
+	case put != "" && get != "":
+		log.Fatal("only one of -p and -g at a time")
+	case put != "":
+		command = []string{"scp", "-r", put, homeServer + ":" + folder}
+	case get != "":
+		if _, err := os.Stat(folder); err != nil {
+			log.Fatal(err)
+		}
+		command = []string{"scp", "-r", homeServer + ":" + get, folder}
+	case flag.NArg() > 0:
+		log.Fatalf("unknown option: %s (see tunnel-client -l)", flag.Arg(0))
+	case keygen:
+		makeKeys(*keys)
+		return
 	}
 
-	secret, err := secure.LoadSecretKey(*folder)
+	secret, err := secure.LoadSecretKey(*keys)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -48,11 +99,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("connected to the home server (%s)", *server)
-	os.Exit(login(client, *server))
+	os.Exit(run(client, *server, command))
 }
 
-// login starts ssh in this window and lets it connect through the tunnel. It returns the exit code of ssh.
-func login(client *tunnel.Client, server string) int {
+// run starts ssh or scp in this window and lets it connect through the tunnel. It returns its exit code.
+func run(client *tunnel.Client, server string, command []string) int {
 	defer client.Close()
 	// Only accept connections from 127.0.0.1. Other devices on the same Wi-Fi cannot connect.
 	local := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 2222}
@@ -70,26 +121,27 @@ func login(client *tunnel.Client, server string) int {
 	// ssh must check the key of the home server, not one of 127.0.0.1.
 	host, _, _ := net.SplitHostPort(server)
 	port := ln.Addr().(*net.TCPAddr).Port
-	ssh := exec.Command("ssh", "-p", strconv.Itoa(port), "-o", "HostKeyAlias="+host, "hyunseop@127.0.0.1")
-	ssh.Stdin, ssh.Stdout, ssh.Stderr = os.Stdin, os.Stdout, os.Stderr
+	args := append([]string{"-o", "Port=" + strconv.Itoa(port), "-o", "HostKeyAlias=" + host}, command[1:]...)
+	program := exec.Command(command[0], args...)
+	program.Stdin, program.Stdout, program.Stderr = os.Stdin, os.Stdout, os.Stderr
 
-	if err := ssh.Start(); err != nil {
+	if err := program.Start(); err != nil {
 		log.Print(err)
 		return 1
 	}
-	log.SetOutput(io.Discard) // from here on, the window belongs to ssh
+	log.SetOutput(io.Discard) // from here on, the window belongs to the program
 
-	// When this program is stopped, or the terminal window is closed, ssh must end too.
+	// When tunnel-client is stopped, or the terminal window is closed, the program must end too.
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	go func() { ssh.Process.Signal(<-stop) }()
-	ssh.Wait()
-	return ssh.ProcessState.ExitCode()
+	go func() { program.Process.Signal(<-stop) }()
+	program.Wait()
+	return program.ProcessState.ExitCode()
 }
 
-// keygen makes the keys of this computer, if there are none yet. Then it shows what to do with the public
+// makeKeys makes the keys of this computer, if there are none yet. Then it shows what to do with the public
 // one.
-func keygen(folder string) {
+func makeKeys(folder string) {
 	public, made, err := secure.MakeKeys(folder)
 	if err != nil {
 		log.Fatal(err)
@@ -99,5 +151,5 @@ func keygen(folder string) {
 	} else {
 		fmt.Printf("There already are keys in %s\n", folder)
 	}
-	fmt.Printf("Now register the public key. Run this on the home server:\n\n  bin/tunnel-server register %s\n\n", public)
+	fmt.Printf("Now register the public key. Run this on the home server:\n\n  bin/tunnel-server -r %s\n\n", public)
 }

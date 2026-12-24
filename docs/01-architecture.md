@@ -13,7 +13,7 @@ ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── 
      (on the client)     (internet)    (on the home server)
 ```
 
-1. `tunnel-client` opens the tunnel and starts `ssh`. `ssh` only speaks TCP, so it connects to `tunnel-client` on the same computer (`127.0.0.1:2222`).
+1. `tunnel-client` opens the tunnel and starts `ssh`, or `scp` for files. They only speak TCP, so they connect to `tunnel-client` on the same computer (`127.0.0.1:2222`).
 2. `tunnel-client` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
 3. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-client` sends missing pieces again.
 4. `tunnel-server` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.
@@ -78,7 +78,7 @@ Both computers have the same code, but each one builds only its own program: `tu
 
 ## Not planned
 
-- File transfer: use `scp`, `rsync` or an SFTP app.
+- Our own way to send files: `tunnel-client -p` and `-g` only start `scp`. `rsync` or an SFTP app can use port 2222 while `tunnel-client` is logged in.
 - Managing agents: use `tmux`.
 - Showing the state of the home server: [server-dashboard](https://github.com/hyunseop827/server-dashboard) does that. It works over SSH, so the tunnel does not have to know about it.
 - An iPhone app or a special browser

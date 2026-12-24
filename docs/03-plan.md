@@ -23,7 +23,7 @@ Status: draft (2026-12-22)
 - [x] Get an SSH key (uses the existing one)
 - [x] Register the key on the home server: `ssh-copy-id hyunseop@192.168.0.10`
 - [x] Check that it connects without a password: `ssh hyunseop@192.168.0.10`
-- [ ] Turn off password login once the key works (step 7 in the [README](../README.md))
+- [x] Turn off password login once the key works (step 7 in the [README](../README.md))
 - [x] Check the CPU of the home server: `x86_64`
 - [ ] Set a fixed IP for the home server in the router: `192.168.0.10`
 - [x] Keep the laptop on when the lid is closed (see below)
@@ -69,6 +69,7 @@ How to start both programs is in the [README](../README.md).
 - [x] Start the service on the home server
 - [x] Check `ssh` and `scp`
 - [x] One command to connect: `tunnel-client` opens the tunnel and starts `ssh`
+- [x] Send and get files without logging in: `tunnel-client -p` and `-g`
 - [x] Close the lid of the client for a few minutes and check that `ssh` goes on
 
 Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer. On the home Wi-Fi this was 0.2 MB/s.
