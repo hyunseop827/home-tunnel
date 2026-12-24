@@ -53,8 +53,11 @@ func TestOtherKey(t *testing.T) {
 		}
 		return now
 	})
-	addr, _ := startClientWith(t, bridge, secure.SecretKey{1, 2, 4})
+	addr, client := startClientWith(t, bridge, secure.SecretKey{1, 2, 4})
 	expectClosed(t, dial(t, "tcp4", addr), "x")
+	if client.Reach() == nil {
+		t.Error("tunnel-client says that the home server answers")
+	}
 	if opened.Load() != 0 || answers.Load() != 0 || len(server.current()) != 0 {
 		t.Errorf("%d connections to sshd, %d answers, %d sessions", opened.Load(), answers.Load(), len(server.current()))
 	}

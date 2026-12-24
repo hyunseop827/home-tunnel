@@ -13,7 +13,7 @@ ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── 
      (on the client)     (internet)    (on the home server)
 ```
 
-1. `ssh` connects to `127.0.0.1:2222` on the client, where `tunnel-client` is waiting.
+1. `tunnel-client` opens the tunnel and starts `ssh`. `ssh` only speaks TCP, so it connects to `tunnel-client` on the same computer (`127.0.0.1:2222`).
 2. `tunnel-client` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
 3. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-client` sends missing pieces again.
 4. `tunnel-server` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.

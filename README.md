@@ -73,16 +73,18 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
 
 ## Connect
 
-Keep this running on the client:
+On the client:
 
 ```sh
-bin/tunnel-client -server 192.168.0.10:9000
+bin/tunnel-client
 ```
 
-Connect in another window:
+This opens the tunnel and logs in to the home server with `ssh`. `exit` ends both. If the home server is not at `192.168.0.10:9000`, add `-server ADDRESS:PORT`.
+
+As long as this window is open, `scp` can use the tunnel too:
 
 ```sh
-ssh -p 2222 hyunseop@127.0.0.1
+scp -P 2222 FILE hyunseop@127.0.0.1:
 ```
 
 ## Update
@@ -95,7 +97,7 @@ sudo systemctl daemon-reload
 sudo systemctl restart tunnel-server
 ```
 
-On the client, stop `tunnel-client` with `Ctrl+C` and start it again.
+On the client, log out and start `tunnel-client` again.
 
 ## Change the key
 

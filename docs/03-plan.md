@@ -13,7 +13,7 @@ Status: draft (2026-12-22)
 | 4 | Many pieces at a time | Sending 1GB is at least half as fast as plain `scp` |
 | 5 | Encryption | Only the registered client can connect |
 | 6 | Hole punching and the Worker | Connect from a Wi-Fi outside the home |
-| 7 | Relay and automatic start | Connects even if the direct way is blocked, and runs after a reboot |
+| 7 | Relay | Connects even if the direct way is blocked |
 
 **Do not open a way in from outside the home before step 5 is done.**
 
@@ -47,16 +47,6 @@ Both programs run on the client. With `192.168.0.10:22` as the address that `tun
 - [x] `tunnel-client` only accepts connections from `127.0.0.1`
 - [x] A real `ssh` from the client to the home server
 
-Add this to `~/.ssh/config` on the client to avoid typing a long command every time. After that, `ssh home` connects.
-
-```
-Host home
-  HostName 127.0.0.1
-  Port 2222
-  User hyunseop
-  HostKeyAlias homeserver
-```
-
 To learn: TCP and UDP sockets, doing several things at once in Go
 
 ## Step 2: Numbers, ACKs, sending again
@@ -78,6 +68,7 @@ How to start both programs is in the [README](../README.md).
 - [x] A systemd service that starts `tunnel-server` as a normal account, not as root
 - [x] Start the service on the home server
 - [x] Check `ssh` and `scp`
+- [x] One command to connect: `tunnel-client` opens the tunnel and starts `ssh`
 - [x] Close the lid of the client for a few minutes and check that `ssh` goes on
 
 Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer. On the home Wi-Fi this was 0.2 MB/s.
@@ -145,12 +136,11 @@ Write the document about exchanging addresses first.
 
 To learn: NAT, STUN, hole punching
 
-## Step 7: Relay and automatic start
+## Step 7: Relay
 
 - [ ] Relay through the Worker if there is no direct connection within 5 seconds
 - [ ] While relaying, try the direct way again every 30 seconds
 - [ ] Stay connected when the Wi-Fi changes
-- [ ] Start `tunnel-client` automatically too
 - [ ] Run Claude Code inside `tmux`, disconnect and check on it later
 
-To learn: systemd, WebSocket
+To learn: WebSocket

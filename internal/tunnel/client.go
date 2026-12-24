@@ -3,7 +3,7 @@ package tunnel
 import (
 	"crypto/rand"
 	"encoding/binary"
-	"log"
+	"fmt"
 	"net"
 	"net/netip"
 	"sync"
@@ -109,16 +109,10 @@ func (c *Client) ask() {
 			c.try(tries > helloAfter)
 			select {
 			case <-answered:
-				if tries > 10 {
-					log.Print("the home server answers again")
-				}
 				return
 			case <-c.closed:
 				return
 			case <-ticker.C:
-			}
-			if tries == 10 {
-				log.Printf("no answer from the home server (%s), still trying", c.server)
 			}
 		}
 	}()
@@ -173,13 +167,11 @@ func (c *Client) connect(helloOK []byte) {
 		return
 	}
 	if c.session != nil {
-		log.Print("the home server does not know this session, connecting again")
 		c.session.end()
 	}
 	c.session = newSession(c.path, keys, c.server)
 	c.session.check = c.check
 	c.session.send(packet.Packet{Type: packet.Ping, Value: c.ping}) // the session only counts after this
-	log.Printf("connected to the home server (%s)", c.server)
 }
 
 // gotPong stops ask if this is the PONG that it waits for. Call it with c.mu locked.
@@ -206,36 +198,34 @@ func (c *Client) Serve(ln *net.TCPListener) error {
 }
 
 func (c *Client) open(tcp *net.TCPConn) {
-	session := c.reach()
-	if session == nil {
-		log.Print("no answer from the home server, closing the connection. Is tunnel-server running, is it as new as tunnel-client, and is the key of this computer registered there?")
+	if c.Reach() != nil {
 		tcp.Close()
 		return
 	}
+	c.mu.Lock()
+	session := c.session
+	c.mu.Unlock()
 	st := session.newStream()
 	if st == nil { // the session ended just now
 		tcp.Close()
 		return
 	}
-	log.Printf("stream %d: start", st.id)
 	session.run(st, tcp, true)
 }
 
-// reach checks that the home server answers and returns the session to use. If tunnel-server was
-// restarted, this is a new session. It returns nil if there is no answer in time.
-func (c *Client) reach() *Session {
+// Reach waits until the home server answers. If tunnel-server was restarted, there is a new session after
+// this. It returns an error if there is no answer in time.
+func (c *Client) Reach() error {
 	c.check()
 	c.mu.Lock()
 	answered := c.answered
 	c.mu.Unlock()
 	select {
 	case <-answered:
-	case <-time.After(answerTimeout):
 		return nil
+	case <-time.After(answerTimeout):
+		return fmt.Errorf("no answer from the home server (%s). Is tunnel-server running, is it as new as tunnel-client, and is the key of this computer registered there?", c.server)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.session
 }
 
 // Close tells the home server that tunnel-client stops, so that it ends the connections to sshd.
