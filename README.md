@@ -46,16 +46,21 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
    bin/tunnel-server register PUBLIC_KEY
    ```
 
-5. Start `tunnel-server` on the home server, now and at every boot:
+5. On the home server, allow a receive buffer of 4 MB. Packets wait there until `tunnel-server` reads them. If it is too small, some of them get lost and large files are slow. The first line writes the setting into a file, and the second one makes it work right away:
 
    ```sh
    echo 'net.core.rmem_max = 4194304' | sudo tee /etc/sysctl.d/90-tunnel-server.conf
    sudo sysctl -p /etc/sysctl.d/90-tunnel-server.conf
+   ```
+
+   Linux 6.18 and newer already allow 4 MB. Debian 13 has an older version.
+
+6. On the home server, let systemd start `tunnel-server` now and at every boot:
+
+   ```sh
    sudo cp systemd/tunnel-server.service /etc/systemd/system/
    sudo systemctl enable --now tunnel-server
    ```
-
-The two lines with `sysctl` allow a receive buffer of 4 MB. Wi-Fi hands over many packets at the same moment. If they do not fit, they get lost and large files are slow. This is a setting of the Linux kernel, so it is the same on every distribution. From Linux 6.18 on, 4 MB is already the normal value. Debian 13 has an older kernel.
 
 ## Connect
 
