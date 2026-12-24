@@ -29,6 +29,7 @@ func init() {
 	pingEvery = 300 * time.Millisecond
 	answerTimeout = 2 * time.Second
 	forgetAfter = 2 * time.Second
+	stunServer = "" // no test may ask the real one
 }
 
 // startTCP is a server to use instead of sshd. It calls handle for every connection.
@@ -56,7 +57,11 @@ func startEcho(t *testing.T) string {
 }
 
 func startServer(t *testing.T, listen, target string) *Server {
-	s, err := NewServer(listen, target, testKey.Public())
+	return startServerWith(t, listen, target, "")
+}
+
+func startServerWith(t *testing.T, listen, target, worker string) *Server {
+	s, err := NewServer(listen, target, worker, testKey.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +74,11 @@ func (s *Server) address() string { return s.path.conn.LocalAddr().String() }
 
 // startClient waits for TCP like tunnel-client does and returns its address.
 func startClient(t *testing.T, server string) (string, *Client) {
-	return startClientWith(t, server, testKey)
+	return startClientWith(t, server, "", testKey)
 }
 
-func startClientWith(t *testing.T, server string, key secure.SecretKey) (string, *Client) {
-	c, err := NewClient(server, key)
+func startClientWith(t *testing.T, server, worker string, key secure.SecretKey) (string, *Client) {
+	c, err := NewClient(server, worker, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,13 +202,6 @@ func (c *Client) current() *Session {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.session
-}
-
-// address returns where the other side is.
-func (s *Session) address() netip.AddrPort {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.peer
 }
 
 // streamCount returns how many streams are open or not forgotten yet.

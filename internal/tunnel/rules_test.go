@@ -74,23 +74,24 @@ func carry(seed uint64, loss float64, slots uint32, slow int) error {
 	return nil
 }
 
-// Without an answer the waiting time must double each time, but not go over 3 seconds.
+// Without an answer the waiting time must double each time, but not go over 1 second.
 func TestResendTimes(t *testing.T) {
 	start := time.Unix(0, 0)
-	s := newSender(newWindow(start).newShare(), slots, start)
+	w := newWindow(start)
+	w.rtt = 10 * time.Millisecond // a fast network
+	s := newSender(w.newShare(), slots, start)
 	s.add(packet.Packet{Type: packet.Data, Data: []byte("ls")})
 	s.sent(s.take(), 1, start)
 
 	var times []time.Duration
-	for now := start; len(times) < 5; now = now.Add(s.sleep(now)) {
+	for now := start; len(times) < 7; now = now.Add(s.sleep(now)) {
 		if w := s.late(now); w != nil {
 			times = append(times, now.Sub(start))
 			s.sent(w, uint64(len(times)+1), now)
 		}
 	}
-	want := []time.Duration{1 * time.Second, 3 * time.Second, 6 * time.Second, 9 * time.Second, 12 * time.Second}
-	if fmt.Sprint(times) != fmt.Sprint(want) {
-		t.Errorf("sent again at %v, want %v", times, want)
+	if got, want := fmt.Sprint(times), "[50ms 150ms 350ms 750ms 1.55s 2.55s 3.55s]"; got != want {
+		t.Errorf("sent again at %v, want %v", got, want)
 	}
 }
 

@@ -2,7 +2,7 @@
 
 Go to the next step only after the goal of the current one is reached.
 
-Status: draft (2026-12-22)
+Status: draft (2026-12-24)
 
 | Step | What to build | Goal |
 |---|---|---|
@@ -13,7 +13,7 @@ Status: draft (2026-12-22)
 | 4 | Many pieces at a time | Sending 1GB is at least half as fast as plain `scp` |
 | 5 | Encryption | Only the registered client can connect |
 | 6 | Hole punching and the Worker | Connect from a Wi-Fi outside the home |
-| 7 | Relay | Connects even if the direct way is blocked |
+| 7 | Relay | Connects even if there is no direct way |
 
 **Do not open a way in from outside the home before step 5 is done.**
 
@@ -27,7 +27,6 @@ Status: draft (2026-12-22)
 - [x] Check the CPU of the home server: `x86_64`
 - [ ] Set a fixed IP for the home server in the router: `192.168.0.10`
 - [x] Keep the laptop on when the lid is closed (see below)
-- [ ] Check the NAT at home: ask two STUN servers from the same UDP socket and compare the ports. If they differ, a direct connection is hard, so build the relay of step 7 earlier
 - [ ] (Recommended) Install Tailscale on the home server for emergencies
 
 The lid setting takes effect after a reboot.
@@ -127,21 +126,25 @@ To learn: key exchange, authenticated encryption
 
 ## Step 6: Hole punching and the Worker
 
-Write the document about exchanging addresses first.
+How it works is in [Finding each other](05-addresses.md).
 
-- [ ] Find the outside address with STUN
-- [ ] Get hole punching to work with outside addresses typed in by hand
-- [ ] Exchange the addresses automatically through the Worker
-- [ ] Use the home address when both are at home
+- [x] Both programs meet at the Worker and exchange their addresses
+- [x] Find the outside address with STUN
+- [x] Get hole punching to work
+- [x] Use the home address when both are at home
+- [x] Test with simulated routers
+- [ ] Put the Worker on Cloudflare (step 8 in the [README](../README.md))
 - [ ] Test on the Wi-Fi of a cafe and on a phone hotspot
 
 To learn: NAT, STUN, hole punching
 
 ## Step 7: Relay
 
-- [ ] Relay through the Worker if there is no direct connection within 5 seconds
-- [ ] While relaying, try the direct way again every 30 seconds
-- [ ] Stay connected when the Wi-Fi changes
+The two programs meet at the Worker anyway, so the relay was built together with step 6.
+
+- [x] Relay through the Worker as long as there is no direct way
+- [x] While relaying, look for a direct way every 30 seconds
+- [x] Stay connected when the Wi-Fi changes (tested with simulated routers)
 - [ ] Run Claude Code inside `tmux`, disconnect and check on it later
 
 To learn: WebSocket

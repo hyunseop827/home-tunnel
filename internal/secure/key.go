@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -49,6 +50,13 @@ func (p PublicKey) String() string { return base64.StdEncoding.EncodeToString(p[
 func (p PublicKey) filter() []byte {
 	sum := sha256.Sum256(append([]byte("tunnel: public key of the client"), p[:]...))
 	return sum[:]
+}
+
+// Room is the name of the place at the Worker where the client and the home server meet. Both can calculate it,
+// but nobody can calculate the public key from it.
+func (p PublicKey) Room() string {
+	sum := sha256.Sum256(append([]byte("tunnel: room at the Worker"), p[:]...))
+	return hex.EncodeToString(sum[:16])
 }
 
 var (

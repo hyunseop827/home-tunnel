@@ -31,8 +31,9 @@ type Server struct {
 	warnedAt time.Time // when the last HELLO with another key was logged
 }
 
-// NewServer waits for UDP on listen. When a connection from the client arrives, it connects to target.
-func NewServer(listen, target string, client secure.PublicKey) (*Server, error) {
+// NewServer waits for the client on listen (UDP) and at the Worker with the address worker, if it is not empty.
+// When a connection from the client arrives, it connects to target.
+func NewServer(listen, target, worker string, client secure.PublicKey) (*Server, error) {
 	addr, err := net.ResolveUDPAddr("udp4", listen)
 	if err != nil {
 		return nil, err
@@ -41,7 +42,11 @@ func NewServer(listen, target string, client secure.PublicKey) (*Server, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &Server{path: &path{conn: conn}, client: client, target: target, sessions: make(map[uint64]*Session)}, nil
+	path := newPath(conn)
+	if worker != "" {
+		path.worker = newWorker(worker, client.Room(), "server")
+	}
+	return &Server{path: path, client: client, target: target, sessions: make(map[uint64]*Session)}, nil
 }
 
 func (s *Server) Serve() error { return s.path.receive(s.handle) }
@@ -67,8 +72,14 @@ func (s *Server) handle(h packet.Header, b []byte, from netip.AddrPort) {
 	session.heard(p, from)
 
 	switch p.Type {
-	case packet.Ping:
-		session.send(packet.Packet{Type: packet.Pong, Value: p.Value})
+	case packet.Ping: // it shows if a way works, so the answer takes the same one
+		session.sendTo(packet.Packet{Type: packet.Pong, Value: p.Value}, from)
+	case packet.Addresses: // now the client can try our addresses, and our router lets it in
+		for _, address := range p.Addresses {
+			s.path.open(address)
+		}
+		session.sendTo(packet.Packet{Type: packet.Addresses, Addresses: s.path.addresses()}, from)
+		go s.path.findAddresses() // for the next time
 	case packet.Bye:
 		s.end(session, "tunnel-client was stopped")
 	case packet.Open:
@@ -93,7 +104,7 @@ func (s *Server) hello(h packet.Header, b []byte, from netip.AddrPort) {
 		if err != nil {
 			if time.Since(s.warnedAt) > time.Minute { // or strangers could fill the log
 				s.warnedAt = time.Now()
-				log.Printf("refused %s, its key is not registered", from)
+				log.Printf("refused a client (%s), its key is not registered", describe(from))
 			}
 			return
 		}
@@ -101,6 +112,9 @@ func (s *Server) hello(h packet.Header, b []byte, from netip.AddrPort) {
 		session.hello, session.helloOK = bytes.Clone(b), helloOK
 		session.forget = time.AfterFunc(startTimeout, func() { s.end(session, "the client was quiet for too long") })
 		s.sessions[h.Session] = session
+		if from == throughWorker {
+			go s.path.findAddresses() // the client asks for them next
+		}
 	}
 	if bytes.Equal(b, session.hello) { // the same HELLO always gets the same answer
 		s.path.send(session.helloOK, from)

@@ -10,7 +10,7 @@ import (
 const (
 	firstTimeout = time.Second           // how long to wait for an ACK when the round trip time is not known yet
 	minTimeout   = 50 * time.Millisecond // wait at least this long, even on a fast network
-	maxTimeout   = 3 * time.Second       // do not wait longer than this, even on a slow network
+	maxTimeout   = time.Second           // do not wait longer than this. When the client gets a new way, it must go on soon
 
 	askWhenFull = 500 * time.Millisecond // time between two ACK_ASK when the other side is full
 )

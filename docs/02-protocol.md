@@ -1,6 +1,6 @@
 # Packet rules
 
-This is what `tunnel-client` and `tunnel-server` agree on when they talk over UDP. Both programs must follow it exactly.
+This is what `tunnel-client` and `tunnel-server` agree on when they talk. Both programs must follow it exactly. The packets go over UDP or through the Worker, and they are the same on both ways.
 
 Status: draft (2026-12-24), version 4. A program ignores packets with another version, so update both programs together.
 
@@ -58,6 +58,7 @@ A UDP packet is **never larger than 1,200 bytes**, and one piece of data has at 
 | 1 | PING | value 8 | Are you there? |
 | 2 | PONG | the same value 8 | Answer to PING |
 | 3 | BYE | none | `tunnel-client` stops, so end the session |
+| 4 | ADDRESSES | up to 8 times: IP 4, port 2 | The sender may be reached here directly |
 | 10 | OPEN | stream 4, seq 4 | New stream. seq is always 0 |
 | 11 | DATA | stream 4, seq 4, data | A piece of data |
 | 12 | FIN | stream 4, seq 4 | No more data in this direction |
@@ -70,7 +71,7 @@ In an ACK, "newest" is the highest packet number that has arrived in this stream
 ## Sessions
 
 1. `tunnel-client` sends HELLO every 0.5 seconds until it gets HELLO_OK. Then it sends a PING, and the session starts when this arrives. If it does not arrive for 10 seconds, `tunnel-server` forgets the session.
-2. `tunnel-server` tells sessions apart by their number. If the IP or port of the client changes, it is still the same session. `tunnel-server` always answers to the address that the packet with the highest packet number came from.
+2. `tunnel-server` tells sessions apart by their number. If the address of the client changes, or if it takes another way, it is still the same session. `tunnel-server` always sends to where the packet with the highest packet number came from. Only a PONG goes back to where its PING came from, because it shows if this way works. This is how `tunnel-client` finds a direct way (see [Finding each other](05-addresses.md)).
 3. `tunnel-client` sends PING every 25 seconds, before it opens a stream, and when an ACK does not come. Without a PONG it sends the PING again every 0.5 seconds. This keeps the way through the router open, and it shows that `tunnel-server` is there and still knows the session.
 4. After a restart `tunnel-server` does not know the old sessions, and it ignores their packets. So if there is no PONG for a second, `tunnel-client` also sends a HELLO. If HELLO_OK says that the old session is not known any more, `tunnel-client` closes its connections and uses the new one. Otherwise the old one goes on.
 5. If there is no PONG for 5 seconds, `tunnel-client` closes a new `ssh` instead of letting it wait. Streams that are already open stay open, and go on when `tunnel-server` answers again.
@@ -82,7 +83,7 @@ In an ACK, "newest" is the highest packet number that has arrived in this stream
 1. OPEN, DATA and FIN share one row of seqs. So all three arrive in order and are sent again if lost.
 2. Keep a piece until there is an ACK for it.
 3. A piece is lost when it has not arrived, but a packet that was sent at least 3 packets later has. Lost pieces are sent before new ones. If a lost piece arrives after all, the network only mixed up the order. Then double the 3, up to 256.
-4. If there is no ACK for too long, send the oldest piece again. "Too long" is 1 second at first and then follows the round trip time. It is at least 0.05 seconds. If there is still no ACK, double it, up to 3 seconds.
+4. If there is no ACK for too long, send the oldest piece again. "Too long" is 1 second at first and then follows the round trip time. It is at least 0.05 seconds. If there is still no ACK, double it, up to 1 second.
 5. The round trip time is the time from right before sending the packet that the ACK calls "newest" until getting the ACK.
 6. Do not send a seq at or above the limit in the ACKs of the other side. Before the first ACK the limit is 2,048.
 7. If the limit stops everything and no piece is waiting for an ACK, send ACK_ASK every 0.5 seconds.
@@ -105,7 +106,7 @@ The round trip time shows how long this queue is. The lowest time so far is the 
 | More than 2% of the pieces got lost | The queue was full. Make the window smaller, and only allow half of that queue instead of 15 ms |
 
 - It starts with 10 pieces, and it is always between 4 and 2,048.
-- If there was no ACK for a second, start again with 10. The client may be in another Wi-Fi now.
+- If there was no ACK for a second, or if the packets take another way, start again with 10.
 - A stream with nothing on its way may always send one piece. So typing never waits for a file. If several streams wait, they take turns.
 
 Most TCP connections do not look at the queue. They get faster until something is lost. That is why the tunnel is much faster when a few packets get lost for other reasons, and why typing stays quick. But next to a large download by somebody else, the tunnel steps back and only gets a small part.
@@ -140,4 +141,6 @@ Reasons for RESET: 1 = could not connect to `sshd`, 2 = TCP error, 3 = the strea
 - `security_test.go`: both programs against strangers, recorded packets and fake answers. It also covers the start of a session with lost packets, and a restart of `tunnel-server` while `ssh` is open.
 - `rules_test.go`: the rules for resending, ACKs and limits, with a fake clock. Up to 40% of the packets are lost, the order is mixed up and some arrive twice, and still the same data must arrive.
 - `speed_test.go`: the window, with a fake clock and six different networks. A file must use most of the network, and typing must stay quick. It also moves the client to another network in the middle of a file.
+- `stun_test.go`: reading the answer of a STUN server.
+- `worker_test.go`: both programs with a pretend Worker. They must find the direct way, and work without one. The direct way and the connection to the Worker break while `ssh` is open.
 - `tunnel_test.go`: the code of both programs over real UDP. It covers a bad network, a lost RESET, an OPEN that arrives several times, a restart of `tunnel-server`, a home server that does not answer, and a client that sleeps, changes its address or stops.

@@ -1,2 +1,3 @@
 bin/
+.wrangler/
 .DS_Store

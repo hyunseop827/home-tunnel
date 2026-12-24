@@ -8,14 +8,16 @@ package packet
 import (
 	"encoding/binary"
 	"errors"
+	"net/netip"
 )
 
 const (
-	Version    = 4    // raise this when the rules change
-	HeaderSize = 18   // version 1 + kind 1 + session number 8 + packet number 8
-	MaxData    = 1150 // largest piece of data
-	MaxSize    = 1200 // largest UDP packet
-	MaxGot     = 100  // most rows of early seqs in one ACK
+	Version      = 4    // raise this when the rules change
+	HeaderSize   = 18   // version 1 + kind 1 + session number 8 + packet number 8
+	MaxData      = 1150 // largest piece of data
+	MaxSize      = 1200 // largest UDP packet
+	MaxGot       = 100  // most rows of early seqs in one ACK
+	MaxAddresses = 8    // most addresses in ADDRESSES
 )
 
 // Kind tells what follows the header.
@@ -68,15 +70,16 @@ func DecodeHeader(b []byte) (Header, error) {
 type Type byte
 
 const (
-	Ping   Type = 1
-	Pong   Type = 2
-	Bye    Type = 3
-	Open   Type = 10
-	Data   Type = 11
-	Fin    Type = 12
-	Ack    Type = 13
-	Reset  Type = 14
-	AckAsk Type = 15
+	Ping      Type = 1
+	Pong      Type = 2
+	Bye       Type = 3
+	Addresses Type = 4
+	Open      Type = 10
+	Data      Type = 11
+	Fin       Type = 12
+	Ack       Type = 13
+	Reset     Type = 14
+	AckAsk    Type = 15
 )
 
 // Why a RESET was sent
@@ -96,6 +99,8 @@ type Packet struct {
 	Seq    uint32 // order of the piece (OPEN, DATA, FIN)
 	Data   []byte // the data (DATA)
 	Reason byte   // why the RESET was sent
+
+	Addresses []netip.AddrPort // where the sender may be reached directly, IPv4 only (ADDRESSES)
 
 	// Only used in ACK.
 	Next   uint32 // the seq needed next. Everything before it has arrived
@@ -120,6 +125,11 @@ func (p *Packet) Encode() []byte {
 	switch p.Type {
 	case Ping, Pong:
 		b = binary.BigEndian.AppendUint64(b, p.Value)
+	case Addresses:
+		for _, a := range p.Addresses {
+			b = append(b, a.Addr().AsSlice()...)
+			b = binary.BigEndian.AppendUint16(b, a.Port())
+		}
 	case Open, Data, Fin:
 		b = binary.BigEndian.AppendUint32(b, p.Stream)
 		b = binary.BigEndian.AppendUint32(b, p.Seq)
@@ -162,6 +172,14 @@ func Decode(b []byte) (*Packet, error) {
 			return nil, ErrInvalid
 		}
 		p.Value = binary.BigEndian.Uint64(body)
+	case Addresses:
+		if len(body)%6 != 0 || len(body) > MaxAddresses*6 {
+			return nil, ErrInvalid
+		}
+		for ; len(body) > 0; body = body[6:] {
+			address := netip.AddrFrom4([4]byte(body))
+			p.Addresses = append(p.Addresses, netip.AddrPortFrom(address, binary.BigEndian.Uint16(body[4:])))
+		}
 	case Open, Data, Fin:
 		if len(body) < 8 || len(body) > 8+MaxData {
 			return nil, ErrInvalid

@@ -13,53 +13,68 @@ import (
 
 const help = `Usage: tunnel-server [OPTION]
 
-Without -r it waits for the client. systemd starts it at boot.
+Without an option it waits for the client. systemd starts it at boot.
+
+  -l, --list, -h, --help      show this list
+
+Only once, to set it up:
 
   -r, --register PUBLIC_KEY   only let the client with this key connect
-  -l, --list, -h, --help      show this list
+  -w, --worker ADDRESS        save the address of the Worker
+
+To change where it listens and connects to:
 
   --listen ADDRESS:PORT       address to wait for UDP (127.0.0.1:9000)
   --target ADDRESS:PORT       address of sshd (127.0.0.1:22)
-  --keys FOLDER               folder with the registered key (~/.config/home-tunnel)
 `
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:9000", "")
 	target := flag.String("target", "127.0.0.1:22", "")
-	keys := flag.String("keys", secure.Folder(), "")
-	var register string
+	var register, worker string
 	var list bool
 	flag.StringVar(&register, "r", "", "")
 	flag.StringVar(&register, "register", "", "")
+	flag.StringVar(&worker, "w", "", "")
+	flag.StringVar(&worker, "worker", "", "")
 	flag.BoolVar(&list, "l", false, "")
 	flag.BoolVar(&list, "list", false, "")
 	flag.Usage = func() { fmt.Print(help) }
 	flag.Parse()
 
-	if list {
+	switch {
+	case list:
 		flag.Usage()
 		return
-	}
-	if flag.NArg() > 0 {
+	case flag.NArg() > 0:
 		log.Fatalf("unknown option: %s (see tunnel-server -l)", flag.Arg(0))
-	}
-	if register != "" {
-		if err := secure.Register(*keys, register); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println("Registered. From the next start of tunnel-server on, only the client with this key can connect:")
-		fmt.Println("sudo systemctl restart tunnel-server")
+	case register != "":
+		saved(secure.Register(secure.Folder(), register))
+		return
+	case worker != "":
+		saved(tunnel.SaveWorker(secure.Folder(), worker))
 		return
 	}
 
-	client, err := secure.LoadPublicKey(*keys)
+	client, err := secure.LoadPublicKey(secure.Folder())
 	if err != nil {
 		log.Fatal(err)
 	}
-	server, err := tunnel.NewServer(*listen, *target, client)
+	if worker = tunnel.LoadWorker(secure.Folder()); worker == "" {
+		log.Print("the address of the Worker is not saved yet, so the client cannot find this computer. Run this first: tunnel-server -w ADDRESS")
+	}
+	server, err := tunnel.NewServer(*listen, *target, worker, client)
 	if err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("waiting for UDP on %s, passing connections to %s", *listen, *target)
 	log.Fatal(server.Serve())
+}
+
+// saved tells what to do after -r or -w.
+func saved(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Saved. tunnel-server uses it from the next start on:\n\n  sudo systemctl restart tunnel-server\n\n")
 }

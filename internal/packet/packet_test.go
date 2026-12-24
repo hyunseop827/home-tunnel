@@ -2,6 +2,7 @@ package packet
 
 import (
 	"bytes"
+	"net/netip"
 	"reflect"
 	"testing"
 )
@@ -16,6 +17,8 @@ func TestRoundTrip(t *testing.T) {
 		{Type: Ping, Value: 1<<64 - 1},
 		{Type: Pong, Value: 5},
 		{Type: Bye},
+		{Type: Addresses},
+		{Type: Addresses, Addresses: []netip.AddrPort{netip.MustParseAddrPort("192.168.0.10:9000"), netip.MustParseAddrPort("203.0.113.5:65535")}},
 		{Type: Open, Stream: 1},
 		{Type: Data, Stream: 1, Seq: 1, Data: []byte("ls\n")},
 		{Type: Data, Stream: 1, Seq: 2, Data: bytes.Repeat([]byte{9}, MaxData)},
@@ -110,6 +113,7 @@ func FuzzDecode(f *testing.F) {
 	f.Add((&Packet{Type: Ack, Got: []Row{{5, 6}, {7, 9}}}).Encode())
 	f.Add((&Packet{Type: AckAsk}).Encode())
 	f.Add((&Packet{Type: Ping, Value: 5}).Encode())
+	f.Add((&Packet{Type: Addresses, Addresses: []netip.AddrPort{netip.MustParseAddrPort("10.0.0.1:1")}}).Encode())
 	f.Fuzz(func(t *testing.T, b []byte) {
 		p, err := Decode(b)
 		if err == nil && !bytes.Equal(p.Encode(), b) {

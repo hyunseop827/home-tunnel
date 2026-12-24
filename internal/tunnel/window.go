@@ -56,6 +56,14 @@ func newWindow(now time.Time) *window {
 	return w
 }
 
+// forget starts again, because the packets take another way now.
+func (w *window) forget() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.rtt = 0
+	w.restart(time.Now())
+}
+
 // restart forgets what is known about the network.
 func (w *window) restart(now time.Time) {
 	w.size, w.starting, w.allowed, w.overtaken = firstSize, true, maxWait, 3

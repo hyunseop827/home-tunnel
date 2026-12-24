@@ -5,7 +5,8 @@
 //	window.go    how much may be on its way at the same time
 //	stream.go    one stream: connects TCP, sender and receiver
 //	session.go   one session and the streams in it
-//	path.go      sends and receives UDP packets
+//	path.go      sends and receives packets, directly or through the Worker
+//	worker.go    the connection to the Worker
 //	client.go    the part that tunnel-client uses
 //	server.go    the part that tunnel-server uses
 package tunnel
@@ -32,7 +33,7 @@ type Session struct {
 	forget         *time.Timer // ends the session when the client was quiet for too long (only in tunnel-server)
 
 	mu         sync.Mutex         // stops several goroutines from changing the values below at the same time
-	peer       netip.AddrPort     // where to send packets
+	peer       netip.AddrPort     // where to send packets, or throughWorker
 	newest     uint64             // the highest packet number that arrived (only in tunnel-server)
 	streams    map[uint32]*stream // streams that ended stay as nil
 	lastStream uint32             // the last stream number that newStream used
@@ -45,11 +46,28 @@ func newSession(path *path, keys *secure.Keys, peer netip.AddrPort) *Session {
 
 // send encrypts a packet and sends it. It returns the packet number and the time right before it was sent.
 func (s *Session) send(p packet.Packet) (number uint64, at time.Time) {
+	return s.sendTo(p, s.address())
+}
+
+// sendTo sends a packet to another address than the normal one, to find out if this way works.
+func (s *Session) sendTo(p packet.Packet, to netip.AddrPort) (number uint64, at time.Time) {
 	number, b := s.keys.Seal(p.Encode())
+	return number, s.path.send(b, to)
+}
+
+// address returns where the other side is.
+func (s *Session) address() netip.AddrPort {
 	s.mu.Lock()
-	peer := s.peer
-	s.mu.Unlock()
-	return number, s.path.send(b, peer)
+	defer s.mu.Unlock()
+	return s.peer
+}
+
+// move sends everything to peer from now on. Call it with s.mu locked.
+func (s *Session) move(peer netip.AddrPort) {
+	if s.peer != peer {
+		s.peer = peer
+		s.window.forget() // what is known about the old way says nothing about this one
+	}
 }
 
 // open decrypts a packet. It returns nil if the packet is not from the other side, arrived before or does
@@ -67,8 +85,8 @@ func (s *Session) open(h packet.Header, b []byte) *packet.Packet {
 	return p
 }
 
-// heard notes where a packet came from. The client can move to another Wi-Fi in the middle of a session,
-// so the answers always go to where its newest packet came from.
+// heard notes where a packet came from. The client can move to another Wi-Fi or find a direct way in the
+// middle of a session, so the answers always go to where its newest packet came from.
 func (s *Session) heard(p *packet.Packet, from netip.AddrPort) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -76,11 +94,12 @@ func (s *Session) heard(p *packet.Packet, from netip.AddrPort) {
 		return // an older packet that arrives late must not change it back
 	}
 	if s.newest == 0 {
-		log.Printf("new session (%s)", from)
+		log.Printf("new session (%s)", describe(from))
 	} else if s.peer != from {
-		log.Printf("the client is now at %s", from)
+		log.Printf("the client now takes another way (%s)", describe(from))
 	}
-	s.newest, s.peer = p.Number, from
+	s.newest = p.Number
+	s.move(from)
 }
 
 // started tells if a packet has arrived that only the client can make. A HELLO is not enough. Somebody could

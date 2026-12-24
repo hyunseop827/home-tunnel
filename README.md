@@ -1,15 +1,18 @@
 # home-tunnel
 
-An SSH tunnel to my home server. It is made to work from outside the home too, without opening a port in the router.
+An SSH tunnel to my home server. It works at home and from outside, without opening a port in the router.
 
 ```
+                         Worker
+                      (at Cloudflare)
+                     ╱               ╲
 ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── sshd
      (on the client)     (internet)    (on the home server)
 ```
 
-The client is the computer that connects to the home server. It can be a Mac or a computer with Linux.
+The client is the computer that connects to the home server. It can be a Mac or a computer with Linux. The two programs meet at the Worker and then look for a direct way. If there is none, the Worker passes on the data.
 
-**Not finished.** For now it only works on the home Wi-Fi. The next steps are in the [plan](docs/03-plan.md).
+**Not finished.** From outside it has only been tested with simulated routers so far. The next steps are in the [plan](docs/03-plan.md).
 
 ## Install
 
@@ -18,7 +21,7 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
 1. Clone the project on both computers. On the home server it has to be this folder, because the service file uses it:
 
    ```sh
-   git clone git@github.com:hyunseop827/home-tunnel.git ~/developer/home-tunnel
+   git clone https://github.com/hyunseop827/home-tunnel.git ~/developer/home-tunnel
    cd ~/developer/home-tunnel
    ```
 
@@ -71,6 +74,23 @@ Both computers need Go 1.24 or newer. Only one client can connect. It has a secr
 
    Keep this window open until `ssh` works in a new one. The password still works at the keyboard of the home server.
 
+8. Put the Worker on Cloudflare. This is free. Make an account at https://dash.cloudflare.com/sign-up and open **Workers & Pages** there. Choose **Create application**, then **GitHub**, and pick this repository. Set the root directory to `worker` and choose **Save and Deploy**. After that the Worker has an address like `home-tunnel.NAME.workers.dev`. A browser must show `not found` there. Save the address on the client:
+
+   ```sh
+   bin/tunnel-client -w ADDRESS
+   ```
+
+   On the home server:
+
+   ```sh
+   bin/tunnel-server -w ADDRESS
+   sudo systemctl restart tunnel-server
+   ```
+
+   Do not publish the address. Others could use up the free requests of the day.
+
+   If you only set up one of the computers again, the Worker is still there. Then only save its address on this computer. On the other one, `cat ~/.config/home-tunnel/worker` shows it.
+
 ## Connect
 
 On the client:
@@ -84,7 +104,11 @@ On the client:
 
 FILE can also be a folder. To use another folder, add it at the end: `-p notes.txt developer`. Names on the home server start in the home folder, so write `developer`, not `~/developer`. A file with the same name is replaced.
 
-If the home server is not at `192.168.0.10:9000`, add `--server ADDRESS:PORT`.
+The first time, `ssh` asks if it is really the home server (`home-server`). Do this at home and answer `yes`.
+
+`tunnel-client` says if it is connected directly or through the Worker. Through the Worker, files are slower, and after 1 to 2 GB it stops until the next day (00:00 UTC).
+
+If there is no answer, run `sudo journalctl -u tunnel-server -n 20` on the home server to see why. At home, `bin/tunnel-client --server 192.168.0.10:9000` connects without the Worker.
 
 ## Update
 
@@ -100,7 +124,7 @@ On the client, log out and start `tunnel-client` again.
 
 ## Change the key
 
-To connect from another computer, do steps 1 to 4 with it as the client and restart `tunnel-server`. The new key replaces the old one. Also add its `ssh` key to `~/.ssh/authorized_keys` on the home server.
+To connect from another computer, do steps 1 to 4 with it as the client, save the address of the Worker on it (step 8) and restart `tunnel-server`. The new key replaces the old one. Also add its `ssh` key to `~/.ssh/authorized_keys` on the home server.
 
 If somebody else gets the secret key, delete `~/.config/home-tunnel/key` on the client and do the same from step 3 on.
 
@@ -110,3 +134,4 @@ If somebody else gets the secret key, delete `~/.config/home-tunnel/key` on the 
 - [Packet rules](docs/02-protocol.md)
 - [Plan](docs/03-plan.md)
 - [Security](docs/04-security.md)
+- [Finding each other](docs/05-addresses.md)

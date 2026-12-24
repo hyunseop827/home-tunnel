@@ -4,7 +4,7 @@ How the two programs know each other, and how the packets are encrypted.
 
 Status: draft (2026-12-24)
 
-`ssh` already encrypts everything inside the tunnel. The tunnel needs its own encryption for another reason: from step 6 on, anybody on the internet can send packets to it. It must know which ones come from the client and throw away all others.
+`ssh` already encrypts everything inside the tunnel. The tunnel needs its own encryption for another reason: anybody on the internet can send packets to it. It must know which ones come from the client and throw away all others.
 
 ## What it protects against
 
@@ -15,7 +15,7 @@ Status: draft (2026-12-24)
 | Somebody on the way reads or changes packets | Every packet is encrypted and has a check value |
 | Somebody records packets and sends them again (replay) | Every packet number is accepted only once |
 | Somebody records packets and steals the secret key later | Every session has its own keys, and they are never saved |
-| Somebody takes over the Worker | It only gets addresses and encrypted packets |
+| Somebody takes over the Worker | It only gets encrypted packets and the outside addresses of the two computers |
 
 It does not hide that the two computers talk to each other, when and how much. Somebody on the way can also always stop the packets. And it does not help if somebody gets into one of the two computers.
 
@@ -33,6 +33,7 @@ This works like `~/.ssh/authorized_keys`. The client has a secret key and a publ
 
 - `tunnel-client -k` makes the keys. `tunnel-server -r` saves the public one on the home server. Do this at home, because whoever can register a key can connect.
 - The public key is no secret, but do not publish it. Somebody who knows it still cannot connect, but gets an answer and can keep the CPU busy.
+- The same goes for the address of the Worker. Somebody who knows it can use up the free requests of the day. Somebody who also knows the public key can go to the room of the two programs and disturb them there. That is why the address is not in this project.
 - Like `ssh`, the programs do not start if other accounts can read the secret key or change the registered one.
 - If the client gets lost, delete `client.pub` on the home server and restart `tunnel-server`. Also remove the key of the client from `~/.ssh/authorized_keys`.
 - `ssh` still asks for its own key inside the tunnel. So there are two locks.
@@ -89,5 +90,5 @@ If there is a mistake in `tunnel-server`, it should not be able to do much. With
 ## How to check it
 
 - `go test ./...` tries another key, the public key alone, changed bits, packets that arrive twice, fake answers, random bytes and a restart of `tunnel-server`.
-- By hand: make other keys with `tunnel-client --keys FOLDER -k` and start `tunnel-client --keys FOLDER`. It must get no answer, and the log of `tunnel-server` must say that its key is not registered.
+- By hand, at home: make other keys with `HOME=/tmp/other bin/tunnel-client -k` and start `HOME=/tmp/other bin/tunnel-client --server 192.168.0.10:9000`. It must get no answer, and the log of `tunnel-server` must say that its key is not registered.
 - `systemd-analyze security tunnel-server` shows what the service may still do.

@@ -53,7 +53,7 @@ func TestOtherKey(t *testing.T) {
 		}
 		return now
 	})
-	addr, client := startClientWith(t, bridge, secure.SecretKey{1, 2, 4})
+	addr, client := startClientWith(t, bridge, "", secure.SecretKey{1, 2, 4})
 	expectClosed(t, dial(t, "tcp4", addr), "x")
 	if client.Reach() == nil {
 		t.Error("tunnel-client says that the home server answers")
@@ -260,7 +260,8 @@ func TestLostPong(t *testing.T) {
 
 // Only the PONG for the last PING counts. An older one says nothing about now.
 func TestOldPong(t *testing.T) {
-	c := &Client{ping: 5, answered: make(chan struct{})}
+	home := netip.MustParseAddrPort("10.0.0.1:1")
+	c := &Client{ping: 5, answered: make(chan struct{}), session: newSession(nil, nil, home)}
 	answered := func() bool {
 		select {
 		case <-c.answered:
@@ -269,12 +270,12 @@ func TestOldPong(t *testing.T) {
 			return false
 		}
 	}
-	c.gotPong(4)
+	c.gotPong(4, home)
 	if answered() {
 		t.Error("an old PONG was accepted")
 	}
-	c.gotPong(5)
-	c.gotPong(5) // it can arrive twice
+	c.gotPong(5, home)
+	c.gotPong(5, home) // it can arrive twice
 	if !answered() {
 		t.Error("the right PONG was not accepted")
 	}

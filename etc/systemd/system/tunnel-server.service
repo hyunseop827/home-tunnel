@@ -17,7 +17,8 @@ RestartSec=3
 #
 #   systemd-analyze security tunnel-server
 
-# In the home folder it only sees the program and the public key of the client. It cannot write anywhere.
+# In the home folder it only sees the program, the public key of the client and the address of the Worker. It
+# cannot write anywhere.
 ProtectHome=tmpfs
 BindReadOnlyPaths=/home/hyunseop/developer/home-tunnel/bin -/home/hyunseop/.config/home-tunnel
 ProtectSystem=strict

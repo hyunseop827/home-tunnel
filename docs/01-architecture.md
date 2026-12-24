@@ -4,20 +4,26 @@ A program that connects a client to the home server with SSH from anywhere. File
 
 The client is the computer that connects. For now it is a Mac, and later it may be a computer with Linux.
 
-Status: draft (2026-12-22)
+Status: draft (2026-12-24)
 
 ## How data flows
 
 ```
+                         Worker
+                      (at Cloudflare)
+                     ╱               ╲
 ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── sshd
      (on the client)     (internet)    (on the home server)
 ```
 
-1. `tunnel-client` opens the tunnel and starts `ssh`, or `scp` for files. They only speak TCP, so they connect to `tunnel-client` on the same computer (`127.0.0.1:2222`).
-2. `tunnel-client` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
-3. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-client` sends missing pieces again.
-4. `tunnel-server` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.
-5. The answer takes the same way back.
+1. `tunnel-client` and `tunnel-server` meet at the Worker and look for a direct way. How they do this is in [Finding each other](05-addresses.md).
+2. `tunnel-client` starts `ssh`, or `scp` for files. They only speak TCP, so they connect to `tunnel-client` on the same computer (`127.0.0.1:2222`).
+3. `tunnel-client` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
+4. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-client` sends missing pieces again.
+5. `tunnel-server` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.
+6. The answer takes the same way back.
+
+If there is no direct way, the same packets go through the Worker.
 
 ## Three programs
 
@@ -25,7 +31,7 @@ ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── 
 |---|---|---|
 | `tunnel-client` | Client | Takes local TCP and sends it over UDP |
 | `tunnel-server` | Home server (always on) | Takes UDP and passes it to `sshd` |
-| Worker | Cloudflare | Tells each side the address of the other. Relays the data if there is no direct way |
+| Worker | Cloudflare | Brings the two together. Relays the data if there is no direct way |
 
 ## Layers inside the programs
 
@@ -36,7 +42,7 @@ Both programs have the same layers. A layer only knows the one right below it.
 | Streams | Give each TCP connection a number, open it and close it | 1 |
 | Order and resending | Numbers, ACKs, sending again, speed | 2, 4 |
 | Encryption | Check who is on the other side, encrypt | 5 |
-| Path | Direct UDP, or a relay through the Worker | 6, 7 |
+| Path | Direct UDP, or a relay through the Worker | 6 |
 
 Order and resending are above the path. So SSH stays connected when the Wi-Fi changes, or when a direct path turns into a relay.
 
@@ -59,8 +65,9 @@ cmd/tunnel-client/  program for the client
 cmd/tunnel-server/  program for the home server
 internal/packet/    makes and reads packets (used by both programs)
 internal/secure/    checks who sent a packet, encrypts it (used by both programs)
-internal/tunnel/    streams, order, resending (used by both programs)
-worker/             Cloudflare Worker (from step 6)
+internal/stun/      asks for the outside address (used by both programs)
+internal/tunnel/    streams, order, resending, ways (used by both programs)
+worker/             program for Cloudflare
 etc/                settings of the home server, in the same folders as in its /etc
 docs/               design documents
 ```
@@ -89,4 +96,4 @@ Both computers have the same code, but each one builds only its own program: `tu
 - [Packet rules](02-protocol.md)
 - [Plan](03-plan.md)
 - [Security](04-security.md)
-- Exchanging addresses: to be written before step 6
+- [Finding each other](05-addresses.md)
