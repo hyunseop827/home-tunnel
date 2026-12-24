@@ -12,7 +12,7 @@ ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── 
 
 The client is the computer that connects to the home server. It can be a Mac or a computer with Linux. The two programs meet at the Worker and then look for a direct way. If there is none, the Worker passes on the data.
 
-**Not finished.** From outside it has only been tested with simulated routers so far. The next steps are in the [plan](docs/03-plan.md).
+Tested on the home Wi-Fi and over a phone hotspot (2026-12-24). Both times it found a direct way. The next steps are in the [plan](docs/03-plan.md).
 
 ## Install
 

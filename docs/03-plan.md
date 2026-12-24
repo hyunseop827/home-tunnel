@@ -133,8 +133,11 @@ How it works is in [Finding each other](05-addresses.md).
 - [x] Get hole punching to work
 - [x] Use the home address when both are at home
 - [x] Test with simulated routers
-- [ ] Put the Worker on Cloudflare (step 8 in the [README](../README.md))
-- [ ] Test on the Wi-Fi of a cafe and on a phone hotspot
+- [x] Put the Worker on Cloudflare (step 8 in the [README](../README.md))
+- [x] Test over a phone hotspot
+- [ ] Test on the Wi-Fi of a cafe
+
+Over a phone hotspot (2026-12-24) it found a direct way, and 10 MB to the home server took 6 seconds (1.5 MB/s).
 
 To learn: NAT, STUN, hole punching
 
