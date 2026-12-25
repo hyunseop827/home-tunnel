@@ -140,10 +140,10 @@ func TestDirectWay(t *testing.T) {
 	if err := client.Reach(); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := client.Way(), "directly, "+server.address(); got != want {
+	home := netip.MustParseAddrPort(server.address())
+	if got, want := client.Way(), describe(home); got != want {
 		t.Fatalf("connected %q, want %q", got, want)
 	}
-	home := netip.MustParseAddrPort(server.address())
 	if got := server.path.addresses(); !slices.Equal(got, []netip.AddrPort{home, home}) { // inside and outside
 		t.Errorf("tunnel-server has the addresses %v, want two times %v", got, home)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
+
+	"tunnel/text"
 )
 
 // newCopier starts an SFTP server for the folder home, like sshd does on the home server.
@@ -146,7 +149,7 @@ func TestEndsInTheMiddle(t *testing.T) {
 				err = c.Download(ctx, []string{"big", "next"}, mac)
 			}
 			if broken {
-				why = "the connection broke. Only the files above are complete"
+				why = text.Broken
 			}
 			if err == nil || err.Error() != why || out.Len() > 0 {
 				t.Errorf("upload %v, broken %v: %v and %q, want %s", upload, broken, err, out, why)
@@ -194,7 +197,7 @@ func TestNames(t *testing.T) {
 	}
 	c, _, _ = newCopier(t, home, false)
 	err = c.Upload(context.Background(), []string{mac + "/x/same"}, "nowhere")
-	if err == nil || err.Error() != "there is no folder "+home+"/nowhere on the home server" {
+	if err == nil || err.Error() != fmt.Sprintf(text.NoFolderThere, home+"/nowhere") {
 		t.Errorf("a missing folder gives %v", err)
 	}
 }

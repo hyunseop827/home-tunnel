@@ -158,7 +158,7 @@ To learn: WebSocket
 - [x] Send and get several files and folders at a time (`-u`, `-d`, `-o`)
 - [x] Write to a temporary name first, so that the old file is still whole when the copy stops in the middle
 - [x] Ask before replacing a file
-- [x] Give Korean file names from macOS the form that Linux uses (only tested on Linux)
-- [ ] Use it with the real home server
+- [x] Give Korean file names from macOS the form that Linux uses
+- [x] Use it with the real home server (2026-12-25)
 
 To learn: SFTP

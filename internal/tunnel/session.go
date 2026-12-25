@@ -19,6 +19,7 @@ import (
 
 	"tunnel/internal/packet"
 	"tunnel/internal/secure"
+	"tunnel/text"
 )
 
 // Session is one session between the client and the home server. It can have many TCP connections.
@@ -94,9 +95,9 @@ func (s *Session) heard(p *packet.Packet, from netip.AddrPort) {
 		return // an older packet that arrives late must not change it back
 	}
 	if s.newest == 0 {
-		log.Printf("new session (%s)", describe(from))
+		log.Printf(text.NewSession, describe(from))
 	} else if s.peer != from {
-		log.Printf("the client now takes another way (%s)", describe(from))
+		log.Printf(text.OtherWay, describe(from))
 	}
 	s.newest = p.Number
 	s.move(from)
@@ -165,7 +166,7 @@ func (s *Session) handle(p *packet.Packet) {
 	case st == nil: // the stream has already ended
 		s.send(packet.Packet{Type: packet.Reset, Stream: p.Stream, Reason: packet.ReasonUnknownStream})
 	case p.Type == packet.Reset:
-		log.Printf("stream %d: the other side closed it (reason %d)", p.Stream, p.Reason)
+		log.Printf(text.StreamClosed, p.Stream, p.Reason)
 		st.stop()
 	default:
 		select {

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"tunnel/text"
 )
 
 // workerFile has the address of the Worker. It is in the same folder as the keys.
@@ -28,8 +30,8 @@ func SaveWorker(folder, address string) error {
 
 // LoadWorker reads the address of the Worker from folder. It returns nothing if there is none yet.
 func LoadWorker(folder string) string {
-	text, _ := os.ReadFile(filepath.Join(folder, workerFile))
-	return strings.TrimSpace(string(text))
+	address, _ := os.ReadFile(filepath.Join(folder, workerFile))
+	return strings.TrimSpace(string(address))
 }
 
 // worker is the connection to the Worker (worker/worker.js). What is sent here arrives at the other program.
@@ -72,7 +74,7 @@ func (w *worker) run(ctx context.Context, handler func(b []byte)) {
 			wait = min(2*wait+time.Second, time.Minute)
 		}
 		if err != nil && !failing && ctx.Err() == nil { // only log the first one
-			log.Printf("not connected to the Worker: %v", err)
+			log.Printf(text.WorkerFailed, err)
 		}
 		failing = err != nil
 		select {
@@ -93,14 +95,14 @@ func (w *worker) connect(ctx context.Context, handler func(b []byte)) error {
 		HTTPHeader: http.Header{"User-Agent": {"home-tunnel/1.0"}}, // Cloudflare wants programs to say their name
 	})
 	if answer != nil && answer.StatusCode == http.StatusServiceUnavailable {
-		return errors.New("the home server is not there. Is it on, is tunnel-server running, and does it have the key of this computer and the address of the Worker?")
+		return errors.New(text.ServerNotThere)
 	}
 	if err != nil {
 		return err
 	}
 	defer conn.CloseNow()
 	w.conn.Store(conn)
-	log.Print("connected to the Worker")
+	log.Print(text.WorkerConnected)
 
 	go func() {
 		ticker := time.NewTicker(pingEvery) // a quiet connection would be closed

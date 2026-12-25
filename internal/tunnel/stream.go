@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"tunnel/internal/packet"
+	"tunnel/text"
 )
 
 // lingerTime is how long a stream is remembered after it ended.
@@ -130,7 +131,8 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	out.share.close()
 	close(toTCP)
 	tcp.Close()
-	log.Printf("stream %d: end (%d pieces sent, %d times sent again, %v)", st.id, out.next, out.resent, s.window)
+	size, rtt, lowest := s.window.numbers()
+	log.Printf(text.StreamEnd, st.id, out.next, out.resent, size, rtt, lowest)
 
 	// If our last ACK got lost, the other side sends FIN again. Remember the stream for a while to answer.
 	forget := time.After(lingerTime)

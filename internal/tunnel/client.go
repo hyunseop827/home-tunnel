@@ -11,6 +11,7 @@ import (
 
 	"tunnel/internal/packet"
 	"tunnel/internal/secure"
+	"tunnel/text"
 )
 
 // pingEvery is how often tunnel-client checks the home server. Some routers forget a UDP connection that
@@ -286,7 +287,7 @@ func (c *Client) Reach() error {
 	case <-answered:
 		return nil
 	case <-time.After(answerTimeout):
-		return errors.New("no answer from the home server")
+		return errors.New(text.NoAnswer)
 	}
 }
 

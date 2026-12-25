@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"tunnel/text"
 )
 
 // SecretKey is only on the client. It never leaves it.
@@ -60,8 +62,8 @@ func (p PublicKey) Room() string {
 }
 
 var (
-	errNoKey         = errors.New("this computer has no key yet. Run this first: tunnel-client -k")
-	errNotRegistered = errors.New("no client is registered yet. Run this first: tunnel-server -r PUBLIC_KEY")
+	errNoKey         = errors.New(text.NoKey)
+	errNotRegistered = errors.New(text.NotRegistered)
 )
 
 // MakeKeys makes the keys of the client and saves them in folder. If there already is a secret key, it keeps
@@ -120,24 +122,24 @@ func load(folder, name string, mode fs.FileMode, notYet error) (key [32]byte, er
 		return key, err
 	}
 	if info.Mode().Perm()&0o077&^mode != 0 {
-		return key, fmt.Errorf("other accounts have too many rights on a key. Run this first: chmod %o %s", mode, path)
+		return key, fmt.Errorf(text.KeyRights, mode, path)
 	}
-	text, err := os.ReadFile(path)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		return key, err
 	}
-	key, err = parse(string(text))
+	key, err = parse(string(content))
 	if err != nil {
 		return key, fmt.Errorf("%s: %w", path, err)
 	}
 	return key, nil
 }
 
-// parse reads a key that is written as text (base64).
-func parse(text string) (key [32]byte, err error) {
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
+// parse reads a key that is written as letters (base64).
+func parse(letters string) (key [32]byte, err error) {
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(letters))
 	if err != nil || len(b) != len(key) {
-		return key, errors.New("this is not a key. A key has 44 characters")
+		return key, errors.New(text.NotAKey)
 	}
 	return [32]byte(b), nil
 }

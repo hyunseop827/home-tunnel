@@ -10,6 +10,7 @@ import (
 
 	"tunnel/internal/packet"
 	"tunnel/internal/secure"
+	"tunnel/text"
 )
 
 // forgetAfter is how long a session is kept when nothing arrives from the client. It is this long so that
@@ -81,7 +82,7 @@ func (s *Server) handle(h packet.Header, b []byte, from netip.AddrPort) {
 		session.sendTo(packet.Packet{Type: packet.Addresses, Addresses: s.path.addresses()}, from)
 		go s.path.findAddresses() // for the next time
 	case packet.Bye:
-		s.end(session, "tunnel-client was stopped")
+		s.end(session, text.SessionStopped)
 	case packet.Open:
 		if st := session.addStream(p.Stream); st != nil {
 			go s.open(session, st)
@@ -104,13 +105,13 @@ func (s *Server) hello(h packet.Header, b []byte, from netip.AddrPort) {
 		if err != nil {
 			if time.Since(s.warnedAt) > time.Minute { // or strangers could fill the log
 				s.warnedAt = time.Now()
-				log.Printf("refused a client (%s), its key is not registered", describe(from))
+				log.Printf(text.Refused, describe(from))
 			}
 			return
 		}
 		session = newSession(s.path, keys, from)
 		session.hello, session.helloOK = bytes.Clone(b), helloOK
-		session.forget = time.AfterFunc(startTimeout, func() { s.end(session, "the client was quiet for too long") })
+		session.forget = time.AfterFunc(startTimeout, func() { s.end(session, text.SessionQuiet) })
 		s.sessions[h.Session] = session
 		if from == throughWorker {
 			go s.path.findAddresses() // the client asks for them next
@@ -129,7 +130,7 @@ func (s *Server) end(session *Session, why string) {
 	session.forget.Stop()
 	session.end()
 	if session.started() {
-		log.Printf("session ended: %s", why)
+		log.Print(why)
 	}
 }
 
@@ -137,11 +138,11 @@ func (s *Server) end(session *Session, why string) {
 func (s *Server) open(session *Session, st *stream) {
 	tcp, err := net.DialTimeout("tcp", s.target, 5*time.Second)
 	if err != nil {
-		log.Printf("stream %d: cannot connect to %s: %v", st.id, s.target, err)
+		log.Printf(text.StreamFailed, st.id, s.target, err)
 		session.send(packet.Packet{Type: packet.Reset, Stream: st.id, Reason: packet.ReasonDialFailed})
 		session.removeStream(st)
 		return
 	}
-	log.Printf("stream %d: connected to %s", st.id, s.target)
+	log.Printf(text.StreamOpen, st.id, s.target)
 	session.run(st, tcp.(*net.TCPConn), false)
 }

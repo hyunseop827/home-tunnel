@@ -9,24 +9,8 @@ import (
 
 	"tunnel/internal/secure"
 	"tunnel/internal/tunnel"
+	"tunnel/text"
 )
-
-const help = `Usage: tunnel-server [OPTION]
-
-Without an option it waits for the client. systemd starts it at boot.
-
-  -l, --list, -h, --help      show this list
-
-Only once, to set it up:
-
-  -r, --register PUBLIC_KEY   only let the client with this key connect
-  -w, --worker ADDRESS        save the address of the Worker
-
-To change where it listens and connects to:
-
-  --listen ADDRESS:PORT       address to wait for UDP (127.0.0.1:9000)
-  --target ADDRESS:PORT       address of sshd (127.0.0.1:22)
-`
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:9000", "")
@@ -39,7 +23,7 @@ func main() {
 	flag.StringVar(&worker, "worker", "", "")
 	flag.BoolVar(&list, "l", false, "")
 	flag.BoolVar(&list, "list", false, "")
-	flag.Usage = func() { fmt.Print(help) }
+	flag.Usage = func() { fmt.Print(text.ServerHelp) }
 	flag.Parse()
 
 	switch {
@@ -47,7 +31,7 @@ func main() {
 		flag.Usage()
 		return
 	case flag.NArg() > 0:
-		log.Fatalf("unknown option: %s (see tunnel-server -l)", flag.Arg(0))
+		log.Fatalf(text.ServerUnknown, flag.Arg(0))
 	case register != "":
 		saved(secure.Register(secure.Folder(), register))
 		return
@@ -61,13 +45,13 @@ func main() {
 		log.Fatal(err)
 	}
 	if worker = tunnel.LoadWorker(secure.Folder()); worker == "" {
-		log.Print("the address of the Worker is not saved yet, so the client cannot find this computer. Run this first: tunnel-server -w ADDRESS")
+		log.Print(text.ServerNoWorker)
 	}
 	server, err := tunnel.NewServer(*listen, *target, worker, client)
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("waiting for UDP on %s, passing connections to %s", *listen, *target)
+	log.Printf(text.Waiting, *listen, *target)
 	log.Fatal(server.Serve())
 }
 
@@ -76,5 +60,5 @@ func saved(err error) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("Saved. tunnel-server uses it from the next start on:\n\n  sudo systemctl restart tunnel-server\n\n")
+	fmt.Print(text.ServerSaved + "\n")
 }

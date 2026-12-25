@@ -14,6 +14,7 @@ import (
 	"github.com/pkg/sftp"
 
 	"tunnel/internal/files"
+	"tunnel/text"
 )
 
 // copyFiles sends files to the home server, or gets them from there. ssh logs in, and SFTP copies the files through
@@ -44,7 +45,7 @@ func copyFiles(ssh *exec.Cmd, upload bool, names []string, folder string) int {
 	go func() {
 		<-stop
 		signal.Reset() // if this takes too long, a second Ctrl-C ends the program at once
-		cancel(errors.New("stopped. Only the files above are complete"))
+		cancel(errors.New(text.Stopped))
 	}()
 
 	info, _ := os.Stdout.Stat()
@@ -74,7 +75,7 @@ func replace(ctx context.Context) func(old []string) bool {
 		for _, name := range old {
 			names = append(names, path.Base(name))
 		}
-		fmt.Printf("Already in %s: %s\nReplace? (y/n) ", path.Dir(old[0]), strings.Join(names, ", "))
+		fmt.Printf(text.Replace+" ", path.Dir(old[0]), strings.Join(names, ", "))
 		answer := make(chan string)
 		go func() {
 			var line string

@@ -68,6 +68,7 @@ internal/secure/    checks who sent a packet, encrypts it (used by both programs
 internal/stun/      asks for the outside address (used by both programs)
 internal/tunnel/    streams, order, resending, ways (used by both programs)
 internal/files/     sends and gets files (used by tunnel-client)
+text/               every text that the programs show, in messages.go (used by both programs)
 worker/             program for Cloudflare
 etc/                settings of the home server, in the same folders as in its /etc
 docs/               design documents
@@ -82,6 +83,7 @@ Both computers have the same code, but each one builds only its own program: `tu
 | A local proxy, not TUN | It needs no virtual network card and no root, and it is a way to learn about resending |
 | Go | One file to run, and the same code works on macOS and Linux |
 | Files over SFTP, with the library [pkg/sftp](https://github.com/pkg/sftp) | When `scp` stops in the middle, the file is half new and half old. We write to a temporary name first. `ssh` still does the login |
+| All texts in one file, `text/messages.go` | They can be changed without reading the rest of the code |
 | Direct by default, relay as a backup | The goal is to use the relay as little as possible |
 | Where to connect is only set in `tunnel-server` | If a packet could choose the address, the whole home network would be open |
 

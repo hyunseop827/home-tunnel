@@ -1,7 +1,6 @@
 package tunnel
 
 import (
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -164,15 +163,11 @@ func (w *window) timeout() time.Duration {
 	return min(max(w.rtt+4*w.swing, minTimeout), maxTimeout)
 }
 
-// String is for the log.
-func (w *window) String() string {
+// numbers is for the log.
+func (w *window) numbers() (size int, rtt, lowest time.Duration) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	text := fmt.Sprintf("up to %.0f at once, round trip %v", w.size, w.rtt.Round(time.Millisecond/10))
-	if w.lowest > 0 {
-		text += fmt.Sprintf(", lowest %v", w.lowest.Round(time.Millisecond/10))
-	}
-	return text
+	return int(w.size), w.rtt.Round(time.Millisecond / 10), w.lowest.Round(time.Millisecond / 10)
 }
 
 // notLost is called when count pieces arrived that were taken for lost. This network mixes up the order

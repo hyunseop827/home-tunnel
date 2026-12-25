@@ -16,34 +16,8 @@ import (
 
 	"tunnel/internal/secure"
 	"tunnel/internal/tunnel"
+	"tunnel/text"
 )
-
-const help = `Usage: tunnel-client [OPTION]
-
-Without an option it logs in to the home server. "exit" ends it.
-
-  -u, --upload FILE...      send files or folders to the home server
-  -d, --download FILE...    get files or folders from the home server
-  -o, --output FOLDER       where -u or -d puts them
-  -l, --list, -h, --help    show this list
-
-Only once, to set it up:
-
-  -k, --keygen              make the keys of this computer
-  -w, --worker ADDRESS      save the address of the Worker
-
-To find a problem:
-
-  --server ADDRESS:PORT     connect to this address, without the Worker
-
-Examples:
-
-  tunnel-client -u a.txt b.txt         both go to the home folder of the home server
-  tunnel-client -u a.txt -o developer  a.txt goes to the folder developer there
-  tunnel-client -d a.txt               a.txt comes from the home folder there to ~/Downloads
-  tunnel-client -d a.txt -o .          a.txt comes from there to this folder
-  tunnel-client -d 'photos/*.jpg'      all the .jpg files of the folder photos there
-`
 
 // homeServer is the home server for ssh. It connects to this program, and the tunnel does the rest.
 const homeServer = "hyunseop@127.0.0.1"
@@ -68,7 +42,7 @@ func main() {
 	flag.StringVar(&worker, "worker", "", "")
 	flag.BoolVar(&list, "l", false, "")
 	flag.BoolVar(&list, "list", false, "")
-	flag.Usage = func() { fmt.Print(help) }
+	flag.Usage = func() { fmt.Print(text.ClientHelp) }
 	flag.Parse()
 	var names []string // of the files. Options can come before and after them
 	for flag.NArg() > 0 {
@@ -81,15 +55,15 @@ func main() {
 		flag.Usage()
 		return
 	case upload && download:
-		log.Fatal("only one of -u and -d at a time")
+		log.Fatal(text.BothWays)
 	case upload || download:
 		if len(names) == 0 {
-			log.Fatal("which file? For example: tunnel-client -u a.txt")
+			log.Fatal(text.NoNames)
 		}
 	case len(names) > 0:
-		log.Fatalf("unknown option: %s (see tunnel-client -l)", names[0])
+		log.Fatalf(text.ClientUnknown, names[0])
 	case folder != "":
-		log.Fatal("-o only goes with -u or -d")
+		log.Fatal(text.OnlyOutput)
 	case keygen:
 		makeKeys()
 		return
@@ -97,7 +71,7 @@ func main() {
 		if err := tunnel.SaveWorker(secure.Folder(), worker); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("Saved. The home server needs it too. Run this there:\n\n  bin/tunnel-server -w %s\n\n", worker)
+		fmt.Printf(text.ClientSaved+"\n", worker)
 		return
 	}
 
@@ -106,7 +80,7 @@ func main() {
 		log.Fatal(err)
 	}
 	if worker = tunnel.LoadWorker(secure.Folder()); worker == "" && *server == "" {
-		log.Fatal("the address of the Worker is not saved yet. Run this first: tunnel-client -w ADDRESS")
+		log.Fatal(text.ClientNoWorker)
 	}
 	client, err := tunnel.NewClient(*server, worker, secret)
 	if err != nil {
@@ -115,7 +89,7 @@ func main() {
 	if err := client.Reach(); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("connected to the home server (%s)", client.Way())
+	log.Printf(text.Connected, client.Way())
 	ssh, err := connect(client)
 	if err != nil {
 		log.Fatal(err)
@@ -173,9 +147,9 @@ func makeKeys() {
 		log.Fatal(err)
 	}
 	if made {
-		fmt.Printf("Made new keys in %s\n", folder)
+		fmt.Printf(text.KeysMade+"\n", folder)
 	} else {
-		fmt.Printf("There already are keys in %s\n", folder)
+		fmt.Printf(text.KeysThere+"\n", folder)
 	}
-	fmt.Printf("Now register the public key. Run this on the home server:\n\n  bin/tunnel-server -r %s\n\n", public)
+	fmt.Printf(text.RegisterKey+"\n", public)
 }

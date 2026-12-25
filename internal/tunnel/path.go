@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -12,6 +13,7 @@ import (
 
 	"tunnel/internal/packet"
 	"tunnel/internal/stun"
+	"tunnel/text"
 )
 
 // stunServer tells us from which address our packets arrive there.
@@ -23,9 +25,9 @@ var throughWorker netip.AddrPort
 // describe says how packets get to an address.
 func describe(to netip.AddrPort) string {
 	if to == throughWorker {
-		return "through the Worker"
+		return text.ThroughWorker
 	}
-	return "directly, " + to.String()
+	return fmt.Sprintf(text.Direct, to)
 }
 
 // path sends and receives packets, directly over UDP or through the Worker. It does not know what is in
@@ -123,7 +125,7 @@ func growBuffer(conn *net.UDPConn) (size int) {
 // can arrive at the same time as one over UDP.
 func (p *path) receive(handler func(h packet.Header, b []byte, from netip.AddrPort)) error {
 	if size := growBuffer(p.conn); size < bufferSize {
-		log.Printf("the system only gives a receive buffer of %d KB, so large files are slow. See README.md", size>>10)
+		log.Printf(text.SmallBuffer, size>>10)
 	}
 	var otherVersion atomic.Bool
 	check := func(b []byte, from netip.AddrPort) {
@@ -131,7 +133,7 @@ func (p *path) receive(handler func(h packet.Header, b []byte, from netip.AddrPo
 		if err == nil {
 			handler(h, b, from)
 		} else if err == packet.ErrVersion && !otherVersion.Swap(true) { // only log it once
-			log.Printf("the other side (%s) uses packet version %d, but this is version %d. Update both programs", describe(from), b[0], packet.Version)
+			log.Printf(text.OtherVersion, describe(from), b[0], packet.Version)
 		}
 	}
 	if p.worker != nil {

@@ -17,6 +17,8 @@ import (
 
 	"github.com/pkg/sftp"
 	"golang.org/x/text/unicode/norm"
+
+	"tunnel/text"
 )
 
 // Copier copies files and folders. Use it for one upload or one download.
@@ -60,22 +62,22 @@ func (c *Copier) copyAll(ctx context.Context, from, to computer, names []string,
 	ctx, cancel := context.WithCancelCause(ctx)
 	go func() {
 		c.Home.Wait()
-		cancel(errors.New("the connection broke. Only the files above are complete"))
+		cancel(errors.New(text.Broken))
 	}()
 	c.ctx, c.from, c.to = ctx, from, to
 
 	if info, err := c.to.Stat(folder); err != nil || !info.IsDir() {
-		return fmt.Errorf("there is no folder %s on %s", folder, c.to)
+		return c.to.noFolder(folder)
 	}
 	var targets, old []string // where the names go, and the ones that are already there
 	for _, name := range names {
 		base := path.Base(name)
 		if base == "." || base == ".." || base == "/" {
-			return fmt.Errorf("%s is not the name of a file or a folder", name)
+			return fmt.Errorf(text.NotAName, name)
 		}
 		target := inFolder(folder, base)
 		if slices.Contains(targets, target) {
-			return fmt.Errorf("more than one of them has the name %s", base)
+			return fmt.Errorf(text.SameName, base)
 		}
 		targets = append(targets, target)
 		if _, err := c.to.Stat(target); err == nil {
@@ -97,7 +99,7 @@ func (c *Copier) copyAll(ctx context.Context, from, to computer, names []string,
 		return context.Cause(c.ctx)
 	}
 	if c.failed > 0 {
-		return fmt.Errorf("%d could not be copied", c.failed)
+		return fmt.Errorf(text.SomeFailed, c.failed)
 	}
 	return nil
 }
@@ -107,7 +109,7 @@ func (c *Copier) copy(from, to string, info os.FileInfo) {
 	var err error
 	if info.Mode()&os.ModeSymlink != 0 { // a link in a folder. Copy the file that it points to
 		if info, err = c.from.Stat(from); err == nil && info.IsDir() {
-			err = errors.New("left out, because it is a link to a folder")
+			err = errors.New(text.FolderLink)
 		}
 	}
 	switch {
@@ -119,7 +121,7 @@ func (c *Copier) copy(from, to string, info os.FileInfo) {
 	case info.Mode().IsRegular():
 		err = c.copyFile(from, to, info)
 	default:
-		err = errors.New("left out, because it is not a file")
+		err = errors.New(text.NotAFile)
 	}
 	if err != nil {
 		c.fail(from, err)
