@@ -17,7 +17,7 @@ ssh ──TCP── tunnel-client ══UDP══ tunnel-server ──TCP── 
 ```
 
 1. `tunnel-client` and `tunnel-server` meet at the Worker and look for a direct way. How they do this is in [Finding each other](05-addresses.md).
-2. `tunnel-client` starts `ssh`, or `scp` for files. They only speak TCP, so they connect to `tunnel-client` on the same computer (`127.0.0.1:2222`).
+2. `tunnel-client` starts `ssh`. It only speaks TCP, so it connects to `tunnel-client` on the same computer (`127.0.0.1:2222`). Files go through `ssh` too, with SFTP.
 3. `tunnel-client` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
 4. `tunnel-server` decrypts the pieces and puts them in order. `tunnel-client` sends missing pieces again.
 5. `tunnel-server` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.
@@ -67,6 +67,7 @@ internal/packet/    makes and reads packets (used by both programs)
 internal/secure/    checks who sent a packet, encrypts it (used by both programs)
 internal/stun/      asks for the outside address (used by both programs)
 internal/tunnel/    streams, order, resending, ways (used by both programs)
+internal/files/     sends and gets files (used by tunnel-client)
 worker/             program for Cloudflare
 etc/                settings of the home server, in the same folders as in its /etc
 docs/               design documents
@@ -80,12 +81,13 @@ Both computers have the same code, but each one builds only its own program: `tu
 |---|---|
 | A local proxy, not TUN | It needs no virtual network card and no root, and it is a way to learn about resending |
 | Go | One file to run, and the same code works on macOS and Linux |
+| Files over SFTP, with the library [pkg/sftp](https://github.com/pkg/sftp) | When `scp` stops in the middle, the file is half new and half old. We write to a temporary name first. `ssh` still does the login |
 | Direct by default, relay as a backup | The goal is to use the relay as little as possible |
 | Where to connect is only set in `tunnel-server` | If a packet could choose the address, the whole home network would be open |
 
 ## Not planned
 
-- Our own way to send files: `tunnel-client -p` and `-g` only start `scp`. `rsync` or an SFTP app can use port 2222 while `tunnel-client` is logged in.
+- Keeping two folders the same: `rsync` can use port 2222 while `tunnel-client` is logged in.
 - Managing agents: use `tmux`.
 - Showing the state of the home server: [server-dashboard](https://github.com/hyunseop827/server-dashboard) does that. It works over SSH, so the tunnel does not have to know about it.
 - An iPhone app or a special browser

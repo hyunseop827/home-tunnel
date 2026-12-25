@@ -98,11 +98,13 @@ On the client:
 | Command | What it does |
 |---|---|
 | `bin/tunnel-client` | Logs in to the home server. `exit` ends it |
-| `bin/tunnel-client -p FILE` | Sends a file to the home folder of the home server |
-| `bin/tunnel-client -g FILE` | Gets a file from there and saves it in `~/Downloads` |
+| `bin/tunnel-client -u FILE...` | Sends files to the home folder of the home server |
+| `bin/tunnel-client -d FILE...` | Gets files from there and saves them in `~/Downloads` |
 | `bin/tunnel-client -l` | Shows the list of all options |
 
-FILE can also be a folder. To use another folder, add it at the end: `-p notes.txt developer`. Names on the home server start in the home folder, so write `developer`, not `~/developer`. A file with the same name is replaced.
+FILE can also be a folder. To put the files somewhere else, add `-o FOLDER`: `-u a.txt b.txt -o developer`. Names on the home server start in the home folder, so write `developer`, not `~/developer`.
+
+If a file is already there, it asks before it replaces it. A folder that is already there keeps its other files. If the copy stops in the middle, the old file is still whole.
 
 The first time, `ssh` asks if it is really the home server (`home-server`). Do this at home and answer `yes`.
 

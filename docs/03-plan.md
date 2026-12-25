@@ -14,6 +14,7 @@ Status: draft (2026-12-24)
 | 5 | Encryption | Only the registered client can connect |
 | 6 | Hole punching and the Worker | Connect from a Wi-Fi outside the home |
 | 7 | Relay | Connects even if there is no direct way |
+| 8 | Files | Several files at a time, and nothing breaks when it stops in the middle |
 
 **Do not open a way in from outside the home before step 5 is done.**
 
@@ -68,7 +69,7 @@ How to start both programs is in the [README](../README.md).
 - [x] Start the service on the home server
 - [x] Check `ssh` and `scp`
 - [x] One command to connect: `tunnel-client` opens the tunnel and starts `ssh`
-- [x] Send and get files without logging in: `tunnel-client -p` and `-g`
+- [x] Send and get files without logging in (the options are in step 8)
 - [x] Close the lid of the client for a few minutes and check that `ssh` goes on
 
 Typing in `ssh` is quick, but it is normal that files are slow. It sends one piece and waits for the answer. On the home Wi-Fi this was 0.2 MB/s.
@@ -151,3 +152,13 @@ The two programs meet at the Worker anyway, so the relay was built together with
 - [ ] Run Claude Code inside `tmux`, disconnect and check on it later
 
 To learn: WebSocket
+
+## Step 8: Files
+
+- [x] Send and get several files and folders at a time (`-u`, `-d`, `-o`)
+- [x] Write to a temporary name first, so that the old file is still whole when the copy stops in the middle
+- [x] Ask before replacing a file
+- [x] Give Korean file names from macOS the form that Linux uses (only tested on Linux)
+- [ ] Use it with the real home server
+
+To learn: SFTP
